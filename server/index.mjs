@@ -37,6 +37,7 @@ const setupLimiter = new RateLimiter({
 });
 const auth = new AuthService({
   file: path.join(path.dirname(storageInfo.file), "nexus-auth.json"),
+  legacyFile: process.env.NEXUS_DATA_DIR ? null : path.join(process.cwd(), "data", "nexus-auth.json"),
 });
 
 function sendJson(response, statusCode, payload, extraHeaders = {}) {

@@ -37,7 +37,7 @@
 | Dependency compromise | npm audit, Dependabot, CodeQL, pinned workflow actions, secret scanning | Committed lockfile, SBOM and artifact provenance |
 | Prompt injection / malicious agent instructions | Agent execution is not connected; policy documented before implementation | Tool broker, sandbox, egress allowlist, approval gates, adversarial evaluations |
 | Credential leakage | Password hash isolated in auth file; no provider credentials currently stored | Secret manager, short-lived credentials, rotation, redaction |
-| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes | PostgreSQL, encrypted backups, restore drills, audit integrity |
+| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes; per-user LOCALAPPDATA default on Windows | PostgreSQL, encrypted backups, restore drills, audit integrity |
 
 ## Trust boundaries
 

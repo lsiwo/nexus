@@ -1,10 +1,16 @@
-import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTask, transitionTask, TASK_STATUSES } from "./task-engine.mjs";
 
-const dataDirectory = path.resolve(process.env.NEXUS_DATA_DIR || path.join(process.cwd(), "data"));
+const defaultDataRoot = process.env.LOCALAPPDATA
+  ? path.join(process.env.LOCALAPPDATA, "NEXUS", "data")
+  : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "nexus");
+const customDataDirectory = Boolean(process.env.NEXUS_DATA_DIR);
+const dataDirectory = path.resolve(process.env.NEXUS_DATA_DIR || defaultDataRoot);
 const dataFile = path.join(dataDirectory, "nexus-store.json");
+const legacyDataFile = customDataDirectory ? null : path.resolve(process.cwd(), "data", "nexus-store.json");
 
 let state;
 let writeQueue = Promise.resolve();
@@ -71,8 +77,13 @@ function createSeedState() {
   };
 }
 
-async function persist() {
+async function ensurePrivateDirectory() {
   await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") await chmod(dataDirectory, 0o700);
+}
+
+async function persist() {
+  await ensurePrivateDirectory();
   const temporaryFile = dataFile + "." + process.pid + "." + randomUUID() + ".tmp";
   let handle;
 
@@ -83,6 +94,7 @@ async function persist() {
     await handle.close();
     handle = undefined;
     await rename(temporaryFile, dataFile);
+    if (process.platform !== "win32") await chmod(dataFile, 0o600);
   } catch (error) {
     if (handle) await handle.close().catch(() => undefined);
     await unlink(temporaryFile).catch(() => undefined);
@@ -91,10 +103,35 @@ async function persist() {
 }
 
 export async function initializeStore() {
-  await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+  await ensurePrivateDirectory();
+
+  let content = null;
+  let sourceFile = dataFile;
+  try {
+    content = await readFile(dataFile, "utf8");
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      throw new Error("Не удалось прочитать хранилище NEXUS: " + error.message);
+    }
+    if (legacyDataFile && legacyDataFile !== dataFile) {
+      try {
+        content = await readFile(legacyDataFile, "utf8");
+        sourceFile = legacyDataFile;
+      } catch (legacyError) {
+        if (legacyError?.code !== "ENOENT") {
+          throw new Error("Не удалось прочитать старое хранилище NEXUS: " + legacyError.message);
+        }
+      }
+    }
+  }
+
+  if (content === null) {
+    state = createSeedState();
+    await persist();
+    return getSnapshot();
+  }
 
   try {
-    const content = await readFile(dataFile, "utf8");
     const parsed = JSON.parse(content);
     if (
       parsed?.schemaVersion !== 1 ||
@@ -106,13 +143,15 @@ export async function initializeStore() {
     }
     state = parsed;
   } catch (error) {
-    if (error?.code !== "ENOENT") {
-      throw new Error("Не удалось прочитать хранилище NEXUS: " + error.message);
-    }
-    state = createSeedState();
-    await persist();
+    throw new Error("Не удалось прочитать хранилище NEXUS: " + error.message);
   }
 
+  if (process.platform !== "win32") {
+    await chmod(sourceFile, 0o600);
+    if (sourceFile === legacyDataFile) await chmod(path.dirname(sourceFile), 0o700);
+  }
+
+  if (sourceFile !== dataFile) await persist();
   return getSnapshot();
 }
 

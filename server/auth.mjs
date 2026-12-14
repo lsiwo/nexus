@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, scrypt, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 
 const scryptAsync = promisify(scrypt);
@@ -69,6 +69,7 @@ function hashToken(token) {
 export class AuthService {
   constructor({
     file = path.join(process.cwd(), "data", "nexus-auth.json"),
+    legacyFile = path.join(process.cwd(), "data", "nexus-auth.json"),
     sessionTtlMs = SESSION_TTL_MS,
     idleTtlMs = IDLE_TTL_MS,
     secureCookies = process.env.NODE_ENV === "production",
@@ -76,6 +77,7 @@ export class AuthService {
     now = () => Date.now(),
   } = {}) {
     this.file = path.resolve(file);
+    this.legacyFile = legacyFile ? path.resolve(legacyFile) : null;
     this.sessionTtlMs = sessionTtlMs;
     this.idleTtlMs = idleTtlMs;
     this.secureCookies = secureCookies;
@@ -90,30 +92,62 @@ export class AuthService {
 
   async initialize() {
     await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    if (process.platform !== "win32") await chmod(path.dirname(this.file), 0o700);
+
+    let content = null;
+    let sourceFile = this.file;
     try {
-      const parsed = JSON.parse(await readFile(this.file, "utf8"));
-      const user = parsed?.user;
-      if (
-        parsed?.schemaVersion !== 1 ||
-        !user ||
-        typeof user.id !== "string" ||
-        typeof user.username !== "string" ||
-        !USERNAME_PATTERN.test(user.username) ||
-        typeof user.salt !== "string" ||
-        !/^[a-f0-9]{32}$/u.test(user.salt) ||
-        typeof user.passwordHash !== "string" ||
-        !/^[a-f0-9]{128}$/u.test(user.passwordHash) ||
-        typeof user.createdAt !== "string"
-      ) {
-        throw new Error("Неверная структура файла учётной записи.");
-      }
-      this.user = user;
+      content = await readFile(this.file, "utf8");
     } catch (error) {
       if (error?.code !== "ENOENT") {
         throw new Error("Не удалось прочитать защищённую учётную запись NEXUS: " + error.message);
       }
-      this.user = null;
+      if (this.legacyFile && this.legacyFile !== this.file) {
+        try {
+          content = await readFile(this.legacyFile, "utf8");
+          sourceFile = this.legacyFile;
+        } catch (legacyError) {
+          if (legacyError?.code !== "ENOENT") {
+            throw new Error("Не удалось прочитать старую учётную запись NEXUS: " + legacyError.message);
+          }
+        }
+      }
     }
+
+    if (content !== null) {
+      try {
+        const parsed = JSON.parse(content);
+        const user = parsed?.user;
+        if (
+          parsed?.schemaVersion !== 1 ||
+          !user ||
+          typeof user.id !== "string" ||
+          typeof user.username !== "string" ||
+          !USERNAME_PATTERN.test(user.username) ||
+          typeof user.salt !== "string" ||
+          !/^[a-f0-9]{32}$/u.test(user.salt) ||
+          typeof user.passwordHash !== "string" ||
+          !/^[a-f0-9]{128}$/u.test(user.passwordHash) ||
+          typeof user.createdAt !== "string"
+        ) {
+          throw new Error("Неверная структура файла учётной записи.");
+        }
+        this.user = user;
+      } catch (error) {
+        throw new Error("Не удалось прочитать защищённую учётную запись NEXUS: " + error.message);
+      }
+
+      if (sourceFile !== this.file) {
+        if (process.platform !== "win32") {
+          await chmod(sourceFile, 0o600);
+          await chmod(path.dirname(sourceFile), 0o700);
+        }
+        await this.persistUser(this.user);
+      } else if (process.platform !== "win32") {
+        await chmod(this.file, 0o600);
+      }
+    }
+
     const bootstrapToken = this.user ? null : randomBytes(32).toString("base64url");
     this.bootstrapTokenHash = bootstrapToken ? hashToken(bootstrapToken) : null;
     this.initialized = true;
@@ -136,6 +170,7 @@ export class AuthService {
 
   async persistUser(user) {
     await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    if (process.platform !== "win32") await chmod(path.dirname(this.file), 0o700);
     const temporaryFile = this.file + "." + process.pid + "." + randomUUID() + ".tmp";
     let handle;
     try {
@@ -145,6 +180,7 @@ export class AuthService {
       await handle.close();
       handle = undefined;
       await rename(temporaryFile, this.file);
+      if (process.platform !== "win32") await chmod(this.file, 0o600);
     } catch (error) {
       if (handle) await handle.close().catch(() => undefined);
       await unlink(temporaryFile).catch(() => undefined);

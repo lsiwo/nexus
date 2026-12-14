@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AuthService } from "./auth.mjs";
@@ -9,7 +9,7 @@ const strongPassword = "test password test password";
 
 async function withAuth(run, options = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "nexus-auth-"));
-  const service = new AuthService({ file: path.join(directory, "nexus-auth.json"), ...options });
+  const service = new AuthService({ file: path.join(directory, "nexus-auth.json"), legacyFile: null, ...options });
   try {
     const initialized = await service.initialize();
     await run(service, directory, initialized.bootstrapToken);
@@ -114,7 +114,7 @@ test("rejects duplicate cookies and malformed persisted credentials", async () =
   const directory = await mkdtemp(path.join(os.tmpdir(), "nexus-auth-corrupt-"));
   try {
     await writeFile(path.join(directory, "nexus-auth.json"), JSON.stringify({ schemaVersion: 1, user: { username: "owner" } }));
-    const auth = new AuthService({ file: path.join(directory, "nexus-auth.json") });
+    const auth = new AuthService({ file: path.join(directory, "nexus-auth.json"), legacyFile: null });
     await assert.rejects(auth.initialize(), /Не удалось прочитать защищённую учётную запись/iu);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -132,4 +132,33 @@ test("bounds concurrent sessions and evicts the least recently used token", asyn
     assert.ok(auth.getSession(requestWithCookie(second.token)));
     assert.ok(auth.getSession(requestWithCookie(third.token)));
   }, { maxSessions: 2 });
+});
+
+test("migrates a legacy owner file into the new user data directory", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "nexus-auth-migrate-"));
+  try {
+    const legacyDirectory = path.join(root, "legacy-data");
+    const newDirectory = path.join(root, "new-data");
+    const legacyFile = path.join(legacyDirectory, "nexus-auth.json");
+    const newFile = path.join(newDirectory, "nexus-auth.json");
+
+    const legacyAuth = new AuthService({ file: legacyFile, legacyFile: null });
+    const initial = await legacyAuth.initialize();
+    await legacyAuth.setupOwner("owner", strongPassword, initial.bootstrapToken);
+    if (process.platform !== "win32") await chmod(legacyFile, 0o644);
+
+    const migratedAuth = new AuthService({ file: newFile, legacyFile });
+    const status = await migratedAuth.initialize();
+    assert.equal(status.setupRequired, false);
+    assert.equal(await migratedAuth.verifyCredentials("owner", strongPassword) !== null, true);
+    assert.equal((await readFile(legacyFile, "utf8")).length > 0, true);
+    assert.equal((await stat(newFile)).isFile(), true);
+    if (process.platform !== "win32") {
+      assert.equal((await stat(newFile)).mode & 0o777, 0o600);
+      assert.equal((await stat(newDirectory)).mode & 0o777, 0o700);
+      assert.equal((await stat(legacyFile)).mode & 0o777, 0o600);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
