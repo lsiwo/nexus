@@ -253,8 +253,9 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
         acceptanceCriteria: ["Тесты проходят в CI.", "Данные привязаны к владельцу."],
       }),
     });
-    assert.equal(briefRevision.status, 200);
-    const revised = (await briefRevision.json()).task;
+    const briefRevisionBody = await briefRevision.text();
+    assert.equal(briefRevision.status, 200, briefRevisionBody + "\\n" + serverError);
+    const revised = JSON.parse(briefRevisionBody).task;
     assert.equal(revised.briefVersions.length, 2);
     assert.equal(revised.briefVersions[0].goal, created.title);
     assert.equal(revised.briefVersions[1].version, 2);
