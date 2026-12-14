@@ -1,0 +1,15 @@
+title = "NEXUS Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Historical synthetic test-only password fixture; not a credential"
+regexTarget = "match"
+regexes = [
+  '''A-very-long-unique-passphrase-2026''',
+]
+paths = [
+  '''server/auth\.test\.mjs''',
+  '''server/api\.test\.mjs''',
+]
