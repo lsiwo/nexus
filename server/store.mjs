@@ -11,6 +11,16 @@ const customDataDirectory = Boolean(process.env.NEXUS_DATA_DIR);
 const dataDirectory = path.resolve(process.env.NEXUS_DATA_DIR || defaultDataRoot);
 const dataFile = path.join(dataDirectory, "nexus-store.json");
 const legacyDataFile = customDataDirectory ? null : path.resolve(process.cwd(), "data", "nexus-store.json");
+const OWNER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+export class StoreOwnershipError extends Error {
+  constructor(message = "Хранилище NEXUS привязано к другой учётной записи.") {
+    super(message);
+    this.name = "StoreOwnershipError";
+    this.statusCode = 403;
+    this.code = "store_owner_mismatch";
+  }
+}
 
 let state;
 let writeQueue = Promise.resolve();
@@ -66,7 +76,8 @@ function createSeedState() {
   }, new Date("2026-12-14T07:35:00.000Z"));
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    ownerId: null,
     projects: [projectNexus, projectPersonal],
     tasks: [first, second, third],
     events: [
@@ -131,16 +142,31 @@ export async function initializeStore() {
     return getSnapshot();
   }
 
+  let schemaUpgraded = false;
   try {
     const parsed = JSON.parse(content);
     if (
-      parsed?.schemaVersion !== 1 ||
+      !parsed ||
+      ![1, 2].includes(parsed.schemaVersion) ||
       !Array.isArray(parsed.projects) ||
       !Array.isArray(parsed.tasks) ||
-      !Array.isArray(parsed.events)
+      !Array.isArray(parsed.events) ||
+      [...(parsed.projects || []), ...(parsed.tasks || []), ...(parsed.events || [])].some((record) =>
+        !record || typeof record !== "object" || Array.isArray(record) ||
+        (record.ownerId !== undefined && record.ownerId !== null && !OWNER_ID_PATTERN.test(record.ownerId))
+      )
     ) {
       throw new Error("Файл NEXUS storage имеет неподдерживаемую структуру.");
     }
+
+    if (parsed.schemaVersion === 1) {
+      parsed.schemaVersion = 2;
+      parsed.ownerId = null;
+      schemaUpgraded = true;
+    } else if (parsed.ownerId !== null && !OWNER_ID_PATTERN.test(parsed.ownerId || "")) {
+      throw new Error("Файл NEXUS storage содержит некорректный ownerId.");
+    }
+
     state = parsed;
   } catch (error) {
     throw new Error("Не удалось прочитать хранилище NEXUS: " + error.message);
@@ -151,7 +177,7 @@ export async function initializeStore() {
     if (sourceFile === legacyDataFile) await chmod(path.dirname(sourceFile), 0o700);
   }
 
-  if (sourceFile !== dataFile) await persist();
+  if (sourceFile !== dataFile || schemaUpgraded) await persist();
   return getSnapshot();
 }
 
@@ -181,6 +207,60 @@ export function transact(mutator) {
 
   writeQueue = operation.catch(() => undefined);
   return operation;
+}
+
+
+export async function bindStoreOwner(ownerId) {
+  if (typeof ownerId !== "string" || !OWNER_ID_PATTERN.test(ownerId)) {
+    throw new StoreOwnershipError("Для привязки хранилища требуется корректный идентификатор владельца.");
+  }
+  if (!state) throw new Error("Хранилище ещё не инициализировано.");
+
+  const collections = ["projects", "tasks", "events"];
+  const alreadyBound = state.ownerId === ownerId && collections.every((name) =>
+    state[name].every((record) => record.ownerId === ownerId)
+  );
+  if (alreadyBound) return { ownerId, changed: false };
+
+  return transact((draft) => {
+    if (draft.ownerId && draft.ownerId !== ownerId) throw new StoreOwnershipError();
+    for (const name of collections) {
+      for (const record of draft[name]) {
+        if (record.ownerId && record.ownerId !== ownerId) throw new StoreOwnershipError();
+        record.ownerId = ownerId;
+      }
+    }
+    draft.ownerId = ownerId;
+    return { ownerId, changed: true };
+  });
+}
+
+export function getStoreOwnerId() {
+  if (!state) throw new Error("Хранилище ещё не инициализировано.");
+  return state.ownerId || null;
+}
+
+export function getOwnerSnapshot(ownerId) {
+  if (typeof ownerId !== "string" || !OWNER_ID_PATTERN.test(ownerId) || !state || state.ownerId !== ownerId) {
+    throw new StoreOwnershipError();
+  }
+  const snapshot = getSnapshot();
+  return {
+    ...snapshot,
+    projects: snapshot.projects.filter((record) => record.ownerId === ownerId),
+    tasks: snapshot.tasks.filter((record) => record.ownerId === ownerId),
+    events: snapshot.events.filter((record) => record.ownerId === ownerId),
+  };
+}
+
+export function transactForOwner(ownerId, mutator) {
+  if (typeof ownerId !== "string" || !OWNER_ID_PATTERN.test(ownerId) || typeof mutator !== "function") {
+    throw new StoreOwnershipError("Некорректный контекст владельца для изменения хранилища.");
+  }
+  return transact((draft) => {
+    if (draft.ownerId !== ownerId) throw new StoreOwnershipError();
+    return mutator(draft);
+  });
 }
 
 export const storageInfo = Object.freeze({

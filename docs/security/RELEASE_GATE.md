@@ -8,14 +8,15 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [x] Passwords stored as salted scrypt hashes; no plaintext password storage.
 - [x] Server-side session validation with opaque tokens, HttpOnly/SameSite=Strict cookies, idle and absolute expiry, logout revocation, and a bounded session count.
 - [x] All current project/task/event endpoints require an authenticated owner session.
+- [x] Projects, tasks, and events are bound to the authenticated owner's ID; owner-scoped reads/writes reject mismatches, and first-run setup cannot claim already-bound workspace data.
 - [x] State-changing requests require an exact allowed Origin; cross-site Fetch Metadata is rejected.
 - [x] Login and setup rate limits; unauthenticated API access tests.
 - [x] Production API startup blocked while production infrastructure and independent review are incomplete.
 
 ## Still required before hosted beta
 
-- [ ] Multi-user identity, account recovery, roles, and server-side object-level authorization.
-- [ ] Tenant isolation tests, including cross-tenant IDOR tests.
+- [ ] Multi-user identity, safe account recovery, roles, and workspace membership management.
+- [ ] Multi-tenant object-level authorization and tenant isolation tests, including cross-tenant IDOR tests.
 - [ ] PostgreSQL with least-privilege roles, migrations, backups, and restore drills.
 - [ ] Production identity/session management, secure cookies, CSRF tokens where appropriate, and TLS/HSTS at the edge.
 - [ ] Secret manager, short-lived credentials, rotation, and redaction.

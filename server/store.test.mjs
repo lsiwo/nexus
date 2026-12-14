@@ -40,7 +40,10 @@ process.stdout.write(JSON.stringify({ file: storageInfo.file, projectName: snaps
     const output = JSON.parse(result.stdout);
     assert.equal(output.file, newFile);
     assert.equal(output.projectName, "Migrated project");
-    assert.equal(JSON.parse(await readFile(newFile, "utf8")).projects[0].id, "legacy-project");
+    const migratedStore = JSON.parse(await readFile(newFile, "utf8"));
+    assert.equal(migratedStore.schemaVersion, 2);
+    assert.equal(migratedStore.ownerId, null);
+    assert.equal(migratedStore.projects[0].id, "legacy-project");
     assert.equal(JSON.parse(await readFile(legacyFile, "utf8")).projects[0].id, "legacy-project");
 
     if (process.platform !== "win32") {
@@ -50,5 +53,51 @@ process.stdout.write(JSON.stringify({ file: storageInfo.file, projectName: snaps
     }
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test("binds workspace records to one owner and rejects another owner", async () => {
+  const dataDirectory = await mkdtemp(path.join(os.tmpdir(), "nexus-store-owner-"));
+  try {
+    const moduleUrl = new URL("./store.mjs", import.meta.url).href;
+    const ownerId = "11111111-1111-4111-8111-111111111111";
+    const otherOwnerId = "22222222-2222-4222-8222-222222222222";
+    const script = `import { initializeStore, bindStoreOwner, getOwnerSnapshot, transactForOwner } from ${JSON.stringify(moduleUrl)};
+await initializeStore();
+await bindStoreOwner(${JSON.stringify(ownerId)});
+const snapshot = getOwnerSnapshot(${JSON.stringify(ownerId)});
+let readDenied = false;
+let writeDenied = false;
+let rebindDenied = false;
+try { getOwnerSnapshot(${JSON.stringify(otherOwnerId)}); } catch (error) { readDenied = error.code === "store_owner_mismatch"; }
+try { await transactForOwner(${JSON.stringify(otherOwnerId)}, (draft) => { draft.projects.length = 0; }); } catch (error) { writeDenied = error.code === "store_owner_mismatch"; }
+try { await bindStoreOwner(${JSON.stringify(otherOwnerId)}); } catch (error) { rebindDenied = error.code === "store_owner_mismatch"; }
+const persisted = JSON.parse(await (await import("node:fs/promises")).readFile((await import("node:path")).join(${JSON.stringify(dataDirectory)}, "nexus-store.json"), "utf8"));
+process.stdout.write(JSON.stringify({
+  ownerId: snapshot.ownerId,
+  allRecordsBound: [...snapshot.projects, ...snapshot.tasks, ...snapshot.events].every((record) => record.ownerId === ${JSON.stringify(ownerId)}),
+  readDenied,
+  writeDenied,
+  rebindDenied,
+  persistedOwnerId: persisted.ownerId,
+}));
+`;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: process.cwd(),
+      env: { ...process.env, NEXUS_DATA_DIR: dataDirectory },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.ownerId, ownerId);
+    assert.equal(output.persistedOwnerId, ownerId);
+    assert.equal(output.allRecordsBound, true);
+    assert.equal(output.readDenied, true);
+    assert.equal(output.writeDenied, true);
+    assert.equal(output.rebindDenied, true);
+  } finally {
+    await rm(dataDirectory, { recursive: true, force: true });
   }
 });

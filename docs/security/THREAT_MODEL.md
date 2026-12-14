@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | Remote network access to API | API binds to 127.0.0.1; loopback peer and Host checks | Production network boundary, reverse proxy, TLS |
 | DNS rebinding / hostile Host | Exact loopback Host and port allowlist | Browser testing on supported platforms |
-| Unauthorized API access | Single owner setup, local-terminal one-time bootstrap code, password verification, session required on all data endpoints | Multi-user identity, roles, tenant and object-level authorization |
+| Unauthorized API access | Single owner setup, local-terminal one-time bootstrap code, password verification, session required on all data endpoints; schema v2 binds projects/tasks/events to ownerId and owner-scoped API operations fail closed on mismatch | Multi-user identity, roles, workspace membership, tenant isolation and cross-tenant IDOR tests |
 | Password guessing | scrypt password hashes, generic login errors, 5 attempts per IP per 15 minutes; first-owner setup also requires a one-time local bootstrap code | Distributed abuse controls, monitoring, optional MFA/passkeys |
 | Session theft / CSRF | Random 256-bit token, SHA-256 hash stored in memory, HttpOnly, SameSite=Strict, Origin required, idle/absolute expiry | Production TLS, secure cookie deployment, revocation across instances |
 | Cross-site browser requests | Strict Origin allowlist, Fetch Metadata checks, no permissive CORS | Browser testing and deployment-specific CSRF review |
@@ -37,7 +37,7 @@
 | Dependency compromise | npm audit, Dependabot, CodeQL, pinned workflow actions, secret scanning | Committed lockfile, SBOM and artifact provenance |
 | Prompt injection / malicious agent instructions | Agent execution is not connected; policy documented before implementation | Tool broker, sandbox, egress allowlist, approval gates, adversarial evaluations |
 | Credential leakage | Password hash isolated in auth file; no provider credentials currently stored | Secret manager, short-lived credentials, rotation, redaction |
-| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes; per-user LOCALAPPDATA default on Windows | PostgreSQL, encrypted backups, restore drills, audit integrity |
+| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes; per-user LOCALAPPDATA default on Windows; owner-bound schema v2; recovery setup blocked if auth file is missing but data remains bound | PostgreSQL, encrypted backups, restore drills, tamper-evident audit integrity |
 
 ## Trust boundaries
 

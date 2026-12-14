@@ -62,4 +62,4 @@ An agent must never:
 
 ## Current implementation boundary
 
-NEXUS Core 0.4 has a local single-owner session system, but no AI tool execution is connected. Do not interpret the local owner role as multi-tenant authorization. An AI tool gateway must not be added until authenticated user/workspace ownership, typed tool permissions, sandboxing, egress restrictions, quotas, audit records, and fresh human approval gates are enforced server-side.
+NEXUS Core 0.4 has a local single-owner session system. Workspace storage schema v2 binds projects, tasks, and events to the authenticated owner's ID, and the API uses owner-scoped reads/writes with fail-closed mismatch handling. This is not multi-tenant authorization: there are no multiple users, workspace memberships, roles, or tenant isolation. No AI tool execution is connected. Do not add an executable AI tool gateway until multi-user/workspace ownership, typed tool permissions, disposable sandboxing, egress restrictions, server-enforced quotas, tamper-evident audit records, and fresh human approval gates are implemented and tested.

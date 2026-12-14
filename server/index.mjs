@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { createTask, transitionTask, TaskEngineError, TASK_STATUSES } from "./task-engine.mjs";
-import { getSnapshot, initializeStore, storageInfo, transact } from "./store.mjs";
+import { bindStoreOwner, getOwnerSnapshot, getStoreOwnerId, initializeStore, storageInfo, transactForOwner } from "./store.mjs";
 import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./security.mjs";
 import { AuthError, AuthService } from "./auth.mjs";
 import path from "node:path";
@@ -136,7 +136,11 @@ async function handleRequest(request, response) {
     if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => !["username", "password", "setupToken"].includes(key))) {
       throw new TaskEngineError("Ожидались только поля username, password и setupToken.", 422, "invalid_auth_payload");
     }
+    if (getStoreOwnerId()) {
+      throw new AuthError("Рабочие данные уже привязаны к прежней учётной записи, но её файл авторизации отсутствует. Создание нового владельца заблокировано для защиты данных; требуется восстановление прежней учётной записи.", 409, "owner_recovery_required");
+    }
     const user = await auth.setupOwner(body.username, body.password, body.setupToken);
+    await bindStoreOwner(user.id);
     console.info("[NEXUS auth] first owner created", { requestId: request.requestId, userId: user.id });
     const session = auth.createSession();
     sendJson(response, 201, { user }, { "Set-Cookie": auth.cookie(session.token) });
@@ -159,6 +163,7 @@ async function handleRequest(request, response) {
       console.warn("[NEXUS auth] login rejected", { requestId: request.requestId, code: "invalid_credentials" });
       throw new AuthError("Неверное имя пользователя или пароль.", 401, "invalid_credentials");
     }
+    await bindStoreOwner(user.id);
     console.info("[NEXUS auth] login accepted", { requestId: request.requestId, userId: user.id });
     const session = auth.createSession();
     sendJson(response, 200, { user }, { "Set-Cookie": auth.cookie(session.token) });
@@ -182,15 +187,16 @@ async function handleRequest(request, response) {
 
   const user = auth.getSession(request);
   if (!user) throw new AuthError("Требуется войти в NEXUS.", 401, "authentication_required");
+  await bindStoreOwner(user.id);
 
   if (request.method === "GET" && url.pathname === "/api/projects") {
-    const snapshot = getSnapshot();
+    const snapshot = getOwnerSnapshot(user.id);
     sendJson(response, 200, { projects: snapshot.projects });
     return;
   }
 
   if (request.method === "GET" && url.pathname === "/api/tasks") {
-    const snapshot = getSnapshot();
+    const snapshot = getOwnerSnapshot(user.id);
     const projectId = url.searchParams.get("projectId");
     if (projectId && !/^[a-zA-Z0-9_-]{1,80}$/u.test(projectId)) {
       throw new TaskEngineError("Некорректный идентификатор проекта.", 400, "invalid_project_id");
@@ -203,7 +209,7 @@ async function handleRequest(request, response) {
   }
 
   if (request.method === "GET" && url.pathname === "/api/events") {
-    const snapshot = getSnapshot();
+    const snapshot = getOwnerSnapshot(user.id);
     sendJson(response, 200, { events: snapshot.events.slice(0, 100) });
     return;
   }
@@ -211,14 +217,16 @@ async function handleRequest(request, response) {
   if (request.method === "POST" && url.pathname === "/api/tasks") {
     const body = await readJson(request);
     const task = createTask(body);
-    const saved = await transact((draft) => {
-      const projectExists = draft.projects.some((project) => project.id === task.projectId);
+    task.ownerId = user.id;
+    const saved = await transactForOwner(user.id, (draft) => {
+      const projectExists = draft.projects.some((project) => project.id === task.projectId && project.ownerId === user.id);
       if (!projectExists) {
         throw new TaskEngineError("Указанный проект не найден.", 404, "project_not_found");
       }
       draft.tasks.unshift(task);
       draft.events.unshift({
         id: randomUUID(),
+        ownerId: user.id,
         type: "task.created",
         taskId: task.id,
         title: task.title,
@@ -245,8 +253,8 @@ async function handleRequest(request, response) {
       throw new TaskEngineError("Неизвестный статус задачи.", 422, "invalid_status");
     }
 
-    const updated = await transact((draft) => {
-      const index = draft.tasks.findIndex((task) => task.id === taskId);
+    const updated = await transactForOwner(user.id, (draft) => {
+      const index = draft.tasks.findIndex((task) => task.id === taskId && task.ownerId === user.id);
       if (index < 0) {
         throw new TaskEngineError("Задача не найдена.", 404, "task_not_found");
       }
@@ -256,6 +264,7 @@ async function handleRequest(request, response) {
       draft.tasks[index] = task;
       draft.events.unshift({
         id: randomUUID(),
+        ownerId: user.id,
         type: "task.status_changed",
         taskId: task.id,
         title: task.title,
@@ -274,8 +283,8 @@ async function handleRequest(request, response) {
   const taskMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)$/u);
   if (request.method === "GET" && taskMatch) {
     const taskId = invalidTaskId(taskMatch[1]);
-    const snapshot = getSnapshot();
-    const task = snapshot.tasks.find((item) => item.id === taskId);
+    const snapshot = getOwnerSnapshot(user.id);
+    const task = snapshot.tasks.find((item) => item.id === taskId && item.ownerId === user.id);
     if (!task) {
       notFound(response);
       return;

@@ -121,6 +121,9 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
       body: JSON.stringify({ username: "owner", password: "test password test password", setupToken }),
     });
     assert.equal(setupResponse.status, 201);
+    const setupPayload = await setupResponse.json();
+    const ownerId = setupPayload.user.id;
+    assert.match(ownerId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu);
     const sessionCookie = setupResponse.headers.get("set-cookie")?.split(";")[0];
     assert.ok(sessionCookie);
 
@@ -256,7 +259,12 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     assert.equal(events.some((event) => event.taskId === created.id && event.type === "task.created"), true);
 
     const persisted = JSON.parse(await readFile(path.join(dataDirectory, "nexus-store.json"), "utf8"));
-    assert.equal(persisted.tasks.some((task) => task.id === created.id && task.status === "completed"), true);
+    assert.equal(persisted.schemaVersion, 2);
+    assert.equal(persisted.ownerId, ownerId);
+    assert.equal(persisted.projects.every((project) => project.ownerId === ownerId), true);
+    assert.equal(persisted.tasks.every((task) => task.ownerId === ownerId), true);
+    assert.equal(persisted.events.every((event) => event.ownerId === ownerId), true);
+    assert.equal(persisted.tasks.some((task) => task.id === created.id && task.status === "completed" && task.ownerId === ownerId), true);
     const dataFileStat = await stat(path.join(dataDirectory, "nexus-store.json"));
     const directoryStat = await stat(dataDirectory);
     assert.equal(dataFileStat.mode & 0o777, 0o600);
@@ -288,6 +296,55 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
       headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: renewedCookie },
       body: "{}",
     });
+  } finally {
+    await stopChild(child);
+    await rm(dataDirectory, { recursive: true, force: true });
+  }
+});
+
+
+test("refuses to create a replacement owner when workspace data is already bound", async () => {
+  const dataDirectory = path.join(os.tmpdir(), "nexus-owner-recovery-" + randomUUID());
+  const port = await reservePort();
+  const baseUrl = "http://127.0.0.1:" + port;
+  const storeModuleUrl = new URL("./store.mjs", import.meta.url).href;
+  const ownerId = "33333333-3333-4333-8333-333333333333";
+  let child;
+
+  try {
+    const prepareScript = `import { initializeStore, bindStoreOwner } from ${JSON.stringify(storeModuleUrl)};
+await initializeStore();
+await bindStoreOwner(${JSON.stringify(ownerId)});`;
+    const prepared = spawnSync(process.execPath, ["--input-type=module", "-e", prepareScript], {
+      cwd: process.cwd(),
+      env: { ...process.env, NEXUS_DATA_DIR: dataDirectory },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(prepared.status, 0, prepared.stderr);
+
+    let serverOutput = "";
+    child = spawn(process.execPath, ["server/index.mjs"], {
+      cwd: process.cwd(),
+      env: { ...process.env, API_PORT: String(port), NEXUS_DATA_DIR: dataDirectory },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { serverOutput += chunk; });
+
+    await waitForApi(child, baseUrl);
+    await delay(50);
+    const setupToken = serverOutput.match(/Одноразовый код первичной настройки: ([A-Za-z0-9_-]{43})/u)?.[1];
+    assert.ok(setupToken);
+
+    const response = await fetch(baseUrl + "/api/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ username: "owner", password: "test password test password", setupToken }),
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error.code, "owner_recovery_required");
+    await assert.rejects(stat(path.join(dataDirectory, "nexus-auth.json")), { code: "ENOENT" });
   } finally {
     await stopChild(child);
     await rm(dataDirectory, { recursive: true, force: true });
