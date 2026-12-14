@@ -31,4 +31,13 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+      - name: Generate CycloneDX SBOM
+        run: npm sbom --omit=dev --sbom-format cyclonedx > nexus-sbom.cdx.json
+      - name: Upload CycloneDX SBOM
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nexus-sbom-${{ github.sha }}
+          path: nexus-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 30
 

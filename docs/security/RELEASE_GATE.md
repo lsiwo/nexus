@@ -24,7 +24,7 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [ ] API schema validation, distributed abuse quotas, bot detection, and alerting.
 - [ ] AI tool broker with default-deny policy, sandboxing, egress controls, per-run quotas, tamper-evident tool-decision audit records, and explicit approval gates.
 - [ ] Prompt-injection adversarial test suite across files, web pages, emails, and tool outputs.
-- [ ] Dependency lockfile committed; dependency audit and SBOM generated.
+- [x] Dependency lockfile committed; CI uses `npm ci`, runs `npm audit`, and generates a CycloneDX SBOM artifact.
 - [x] CI actions pinned to reviewed commit SHAs; Dependabot monitors action updates.
 - [ ] Protected branches, required checks, and code-owner review enabled in GitHub repository settings.
 - [ ] CodeQL, secret scanning, dependency review, and artifact integrity checks passing on the release commit.
