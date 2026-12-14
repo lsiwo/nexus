@@ -19,8 +19,8 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Resolve lockfile for audit
-        run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Verify committed dependency lockfile
+        run: test -s package-lock.json
       - name: Install dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
       - name: Audit dependencies
@@ -32,28 +32,3 @@ jobs:
       - name: Production build
         run: npm run build
 
-  lockfile-bootstrap:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/nexus-core'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - name: Generate npm lockfile without lifecycle scripts
-        run: npm install --package-lock-only --ignore-scripts --no-audit
-      - name: Commit lockfile if missing or stale
-        run: |
-          git add package-lock.json
-          if git diff --cached --quiet; then
-            echo "package-lock.json is already current"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "build: pin npm dependency graph"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
