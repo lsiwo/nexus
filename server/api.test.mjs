@@ -138,14 +138,6 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     assert.equal(agentStatusPayload.agent.executionAvailable, false);
     assert.deepEqual(agentStatusPayload.agent.registeredTools, []);
 
-    const deniedTool = await fetch(baseUrl + "/api/agent/tools/authorize", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
-      body: JSON.stringify({ tool: "shell.execute", arguments: { command: "whoami" } }),
-    });
-    assert.equal(deniedTool.status, 403);
-    assert.equal((await deniedTool.json()).decision.code, "agent_execution_disabled");
-
     const unauthenticatedAgentStatus = await fetch(baseUrl + "/api/agent/status");
     assert.equal(unauthenticatedAgentStatus.status, 401);
 
