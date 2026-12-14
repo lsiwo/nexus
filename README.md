@@ -25,6 +25,8 @@ npm install
 npm run dev
 ```
 
+В Windows PowerShell, если политика запуска блокирует npm.ps1, используйте npm.cmd install и npm.cmd run dev.
+
 Откройте http://localhost:5173. API работает на http://127.0.0.1:8787 и проксируется через Vite.
 
 Отдельные команды:
