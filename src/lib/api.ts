@@ -170,6 +170,7 @@ export type ApiEvent = {
   from?: string;
   to?: string;
   status?: string;
+  briefVersion?: number;
 };
 
 export async function listProjects(): Promise<ApiProject[]> {
