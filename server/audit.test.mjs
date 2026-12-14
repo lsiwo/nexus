@@ -121,3 +121,31 @@ test("refuses to follow a symlink as the audit log", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("filters, paginates, and exports only validated audit events", async () => {
+  await withAudit(async (log) => {
+    await log.append({ type: "auth.owner.created", actorId, requestId: requestIds[0], decision: "allowed" });
+    await log.append({ type: "auth.login.rejected", requestId: requestIds[1], decision: "denied" });
+    await log.append({ type: "auth.login.accepted", actorId, requestId: requestIds[2], decision: "allowed" });
+
+    const rejected = log.list({ type: "auth.login.rejected" });
+    assert.equal(rejected.total, 1);
+    assert.equal(rejected.events[0].type, "auth.login.rejected");
+
+    const allowed = log.list({ decision: "allowed", limit: 1 });
+    assert.equal(allowed.total, 2);
+    assert.equal(allowed.events[0].type, "auth.login.accepted");
+
+    const next = log.list({ decision: "allowed", limit: 1, offset: 1 });
+    assert.equal(next.events[0].type, "auth.owner.created");
+
+    const exported = log.exportRecords();
+    assert.equal(exported.schemaVersion, 1);
+    assert.equal(exported.events.length, 3);
+    assert.equal(exported.events.some((record) => Object.hasOwn(record, "password")), false);
+
+    assert.throws(() => log.list({ type: "shell.execute" }), /not allowlisted/u);
+    assert.throws(() => log.list({ limit: 201 }), /limit/u);
+    assert.throws(() => log.list({ raw: true }), /unsupported fields/u);
+  });
+});

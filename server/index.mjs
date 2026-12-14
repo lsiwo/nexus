@@ -202,6 +202,32 @@ async function handleRequest(request, response) {
   if (!user) throw new AuthError("Требуется войти в NEXUS.", 401, "authentication_required");
   await bindStoreOwner(user.id);
 
+  if (request.method === "GET" && url.pathname === "/api/audit") {
+    const rawLimit = url.searchParams.get("limit");
+    const rawOffset = url.searchParams.get("offset");
+    const limit = rawLimit === null ? 100 : /^\d{1,6}$/u.test(rawLimit) ? Number(rawLimit) : NaN;
+    const offset = rawOffset === null ? 0 : /^\d{1,7}$/u.test(rawOffset) ? Number(rawOffset) : NaN;
+    try {
+      const page = audit.list({
+        type: url.searchParams.get("type") || undefined,
+        decision: url.searchParams.get("decision") || undefined,
+        limit,
+        offset,
+      });
+      sendJson(response, 200, page);
+    } catch {
+      throw new TaskEngineError("Параметры фильтра журнала аудита некорректны.", 400, "invalid_audit_filter");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/audit/export") {
+    sendJson(response, 200, audit.exportRecords(), {
+      "Content-Disposition": "attachment; filename=\"nexus-audit.json\"",
+    });
+    return;
+  }
+
   if (request.method === "GET" && url.pathname === "/api/projects") {
     const snapshot = getOwnerSnapshot(user.id);
     sendJson(response, 200, { projects: snapshot.projects });

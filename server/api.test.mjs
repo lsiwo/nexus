@@ -107,6 +107,8 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
 
     const unauthenticatedTasks = await fetch(baseUrl + "/api/tasks");
     assert.equal(unauthenticatedTasks.status, 401);
+    const unauthenticatedAudit = await fetch(baseUrl + "/api/audit");
+    assert.equal(unauthenticatedAudit.status, 401);
 
     const weakSetup = await fetch(baseUrl + "/api/auth/setup", {
       method: "POST",
@@ -130,6 +132,21 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     let auditRecords = (await readFile(auditFile, "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
     assert.equal(auditRecords.some((record) => record.type === "auth.owner.created" && record.actorId === ownerId), true);
     assert.equal((await stat(auditFile)).mode & 0o777, 0o600);
+
+    const filteredAuditResponse = await fetch(baseUrl + "/api/audit?type=auth.owner.created", { headers: { Cookie: sessionCookie } });
+    assert.equal(filteredAuditResponse.status, 200);
+    const filteredAudit = await filteredAuditResponse.json();
+    assert.equal(filteredAudit.total, 1);
+    assert.equal(filteredAudit.events[0].type, "auth.owner.created");
+
+    const invalidAuditFilter = await fetch(baseUrl + "/api/audit?limit=not-a-number", { headers: { Cookie: sessionCookie } });
+    assert.equal(invalidAuditFilter.status, 400);
+    assert.equal((await invalidAuditFilter.json()).error.code, "invalid_audit_filter");
+
+    const auditExport = await fetch(baseUrl + "/api/audit/export", { headers: { Cookie: sessionCookie } });
+    assert.equal(auditExport.status, 200);
+    assert.match(auditExport.headers.get("content-disposition") || "", /nexus-audit\\.json/u);
+    assert.equal((await auditExport.json()).events.length, 1);
 
     const authenticatedStatus = await fetch(baseUrl + "/api/auth/status", { headers: { Cookie: sessionCookie } });
     assert.equal((await authenticatedStatus.json()).authenticated, true);

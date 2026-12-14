@@ -147,6 +147,7 @@ export class AuditLog {
     this.now = now;
     this.sequence = 0;
     this.previousHash = ZERO_HASH;
+    this.records = [];
     this.initialized = false;
     this.writeQueue = Promise.resolve();
   }
@@ -189,6 +190,7 @@ export class AuditLog {
         throw new Error("Audit log contains invalid JSON.");
       }
       previousHash = verifyRecord(record, sequence + 1, previousHash);
+      this.records.push(record);
       sequence += 1;
     }
 
@@ -201,6 +203,52 @@ export class AuditLog {
   getStatus() {
     if (!this.initialized) throw new Error("Audit log has not been initialized.");
     return { sequence: this.sequence, headHash: this.previousHash };
+  }
+
+  list(options = {}) {
+    if (!this.initialized) throw new Error("Audit log has not been initialized.");
+    if (!options || typeof options !== "object" || Array.isArray(options)) {
+      throw new TypeError("Audit list options must be an object.");
+    }
+    const allowedKeys = new Set(["type", "decision", "limit", "offset"]);
+    if (Object.keys(options).some((key) => !allowedKeys.has(key))) {
+      throw new TypeError("Audit list options contain unsupported fields.");
+    }
+    if (options.type !== undefined && !ALLOWED_TYPES.has(options.type)) {
+      throw new TypeError("Audit event type filter is not allowlisted.");
+    }
+    if (options.decision !== undefined && !ALLOWED_DECISIONS.has(options.decision)) {
+      throw new TypeError("Audit decision filter is invalid.");
+    }
+    const limit = options.limit ?? 100;
+    const offset = options.offset ?? 0;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+      throw new TypeError("Audit list limit must be an integer from 1 to 200.");
+    }
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000) {
+      throw new TypeError("Audit list offset is invalid.");
+    }
+
+    const filtered = this.records.filter((record) =>
+      (options.type === undefined || record.type === options.type) &&
+      (options.decision === undefined || record.decision === options.decision)
+    );
+    const newestFirst = filtered.slice().reverse();
+    return {
+      events: structuredClone(newestFirst.slice(offset, offset + limit)),
+      total: filtered.length,
+      limit,
+      offset,
+    };
+  }
+
+  exportRecords() {
+    if (!this.initialized) throw new Error("Audit log has not been initialized.");
+    return {
+      schemaVersion: 1,
+      exportedAt: this.now(),
+      events: structuredClone(this.records),
+    };
   }
 
   append(input) {
@@ -238,6 +286,8 @@ export class AuditLog {
       }
       if (process.platform !== "win32") await chmod(this.file, 0o600);
 
+      const record = { ...payload, hash };
+      this.records.push(record);
       this.sequence += 1;
       this.previousHash = hash;
       return { sequence: this.sequence, hash };

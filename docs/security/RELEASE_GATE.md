@@ -9,7 +9,7 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [x] Server-side session validation with opaque tokens, HttpOnly/SameSite=Strict cookies, idle and absolute expiry, logout revocation, and a bounded session count.
 - [x] All current project/task/event endpoints require an authenticated owner session.
 - [x] Projects, tasks, and events are bound to the authenticated owner's ID; owner-scoped reads/writes reject mismatches, and first-run setup cannot claim already-bound workspace data.
-- [x] Authentication audit log uses a strict event schema and hash chain; startup rejects tampering, truncation, and symlinks; sensitive fields are not accepted.
+- [x] Authentication audit log uses a strict event schema and hash chain; startup rejects tampering, truncation, and symlinks; sensitive fields are not accepted; authenticated filtering and JSON export are available.
 - [x] State-changing requests require an exact allowed Origin; cross-site Fetch Metadata is rejected.
 - [x] Login and setup rate limits; unauthenticated API access tests.
 - [x] Production API startup blocked while production infrastructure and independent review are incomplete.
