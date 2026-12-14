@@ -439,3 +439,30 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 3px sol
   .composer-tools button { font-size: 7px; }
   .composer-submit { font-size: 7px; padding: 9px; }
 }
+
+
+/* NEXUS Core 0.2 — API and task plan states */
+.demo-indicator.api-online { color: #579a77; background: #eff8f2; }
+.demo-indicator.api-offline { color: #b47a42; background: #fff5e8; }
+.demo-indicator.api-online i { background: #65b78e; }
+.demo-indicator.api-offline i { background: #d69a4f; }
+.task-entry { border-bottom: 1px solid #f0f1f4; }
+.task-entry:last-child { border-bottom: 0; }
+.task-entry .task-row { border-bottom: 0; }
+.task-plan-panel { margin: 0 13px 13px 54px; padding: 13px 15px; border: 1px solid #eeecfb; border-radius: 9px; background: #fbfaff; }
+.task-plan-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.task-plan-heading b { color: #4b5060; font-size: 9px; }
+.task-plan-heading small { color: #9a96bf; font-size: 7px; }
+.task-plan-step { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 9px; padding: 8px 0; border-top: 1px solid #efedf7; }
+.task-plan-step > span { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; color: #7163d5; background: #efedff; font-size: 8px; font-weight: 800; }
+.task-plan-step > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.task-plan-step b { color: #555a69; font-size: 8px; }
+.task-plan-step small { color: #9a9fac; font-size: 7px; line-height: 1.5; }
+.task-plan-step em { color: #8982c5; font-size: 7px; font-style: normal; font-weight: 700; }
+.task-plan-empty { margin: 0; color: #969baa; font-size: 8px; }
+@media (max-width: 760px) {
+  .task-plan-panel { margin: 0 9px 10px 9px; }
+  .task-plan-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .task-plan-step { grid-template-columns: 22px 1fr; }
+  .task-plan-step em { grid-column: 2; }
+}

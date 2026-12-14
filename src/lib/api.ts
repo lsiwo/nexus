@@ -1,0 +1,79 @@
+export type ApiTaskStatus = "queued" | "in_progress" | "completed";
+
+export type ApiPlanStep = {
+  id: string;
+  title: string;
+  description: string;
+  status: "pending" | "in_progress" | "completed";
+  order: number;
+};
+
+export type ApiTask = {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string;
+  detail: string;
+  category: string;
+  status: ApiTaskStatus;
+  brief: {
+    goal: string;
+    context: string;
+    constraints: string[];
+    acceptanceCriteria: string[];
+  };
+  plan: ApiPlanStep[];
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+};
+
+type ApiErrorPayload = {
+  error?: {
+    message?: string;
+    code?: string;
+  };
+};
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init.headers || {}),
+    },
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const errorPayload = payload as ApiErrorPayload;
+    throw new Error(errorPayload.error?.message || "Ошибка связи с NEXUS API.");
+  }
+
+  return payload as T;
+}
+
+export async function getApiHealth(): Promise<{ status: string; version: string; storage: string }> {
+  return request("/api/health");
+}
+
+export async function listTasks(): Promise<ApiTask[]> {
+  const result = await request<{ tasks: ApiTask[] }>("/api/tasks");
+  return result.tasks;
+}
+
+export async function createTask(title: string): Promise<ApiTask> {
+  const result = await request<{ task: ApiTask }>("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify({ title }),
+  });
+  return result.task;
+}
+
+export async function updateTaskStatus(id: string, status: ApiTaskStatus): Promise<ApiTask> {
+  const result = await request<{ task: ApiTask }>("/api/tasks/" + encodeURIComponent(id) + "/status", {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+  return result.task;
+}

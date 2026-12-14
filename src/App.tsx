@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { createTask as createTaskApi, getApiHealth, listTasks, updateTaskStatus, type ApiTask, type ApiTaskStatus } from "./lib/api";
 import {
   Activity,
   ArrowDownRight,
@@ -42,17 +43,19 @@ type Page = "overview" | "projects" | "modules" | "history";
 type TaskStatus = "В очереди" | "В работе" | "Готово";
 
 type Task = {
-  id: number;
+  id: string;
   title: string;
   detail: string;
   status: TaskStatus;
   category: string;
   time: string;
+  apiStatus?: ApiTaskStatus;
+  plan?: ApiTask["plan"];
 };
 
 const initialTasks: Task[] = [
   {
-    id: 1,
+    id: "demo-1",
     title: "Собрать структуру лендинга",
     detail: "Экран, оффер, сценарий первого запуска",
     status: "Готово",
@@ -60,7 +63,7 @@ const initialTasks: Task[] = [
     time: "10:42",
   },
   {
-    id: 2,
+    id: "demo-2",
     title: "Проверить конкурентов в РФ",
     detail: "Найти свободную нишу и сформулировать отличие",
     status: "В работе",
@@ -68,7 +71,7 @@ const initialTasks: Task[] = [
     time: "10:38",
   },
   {
-    id: 3,
+    id: "demo-3",
     title: "Подготовить модель тарифов",
     detail: "Лимиты, себестоимость, маржинальность",
     status: "В очереди",
@@ -76,6 +79,24 @@ const initialTasks: Task[] = [
     time: "10:35",
   },
 ];
+
+function mapApiTask(task: ApiTask): Task {
+  const statusLabels: Record<ApiTaskStatus, TaskStatus> = {
+    queued: "В очереди",
+    in_progress: "В работе",
+    completed: "Готово",
+  };
+  return {
+    id: task.id,
+    title: task.title,
+    detail: task.description || task.detail || "Создана в NEXUS Core",
+    status: statusLabels[task.status],
+    apiStatus: task.status,
+    category: task.category,
+    time: new Date(task.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
+    plan: task.plan,
+  };
+}
 
 const modules = [
   { icon: Compass, name: "Исследователь", detail: "Рынок, источники, сравнения и выводы", tint: "lavender", state: "Готов к подключению" },
@@ -217,12 +238,33 @@ function Workspace({ onBack }: { onBack: () => void }) {
   const [page, setPage] = useState<Page>("overview");
   const [prompt, setPrompt] = useState("");
   const [tasks, setTasks] = useState<Task[]>(loadSavedTasks);
+  const [apiState, setApiState] = useState<"checking" | "online" | "offline">("checking");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"Все" | TaskStatus>("Все");
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
 
   const visibleTasks = useMemo(() => filter === "Все" ? tasks : tasks.filter((task) => task.status === filter), [filter, tasks]);
   const completed = tasks.filter((task) => task.status === "Готово").length;
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getApiHealth(), listTasks()])
+      .then(([, apiTasks]) => {
+        if (!active) return;
+        setTasks(apiTasks.map(mapApiTask));
+        setApiState("online");
+      })
+      .catch(() => {
+        if (!active) return;
+        setApiState("offline");
+        setNotice("NEXUS API недоступен. Новые задачи будут храниться только в этом браузере.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -232,20 +274,64 @@ function Workspace({ onBack }: { onBack: () => void }) {
     }
   }, [tasks]);
 
-  function advanceTaskStatus(taskId: number) {
-    const nextStatus: Record<TaskStatus, TaskStatus> = { "В очереди": "В работе", "В работе": "Готово", "Готово": "В очереди" };
-    setTasks((current) => current.map((task) => task.id === taskId ? { ...task, status: nextStatus[task.status] } : task));
+  async function advanceTaskStatus(taskId: string) {
+    const currentTask = tasks.find((task) => task.id === taskId);
+    if (!currentTask) return;
+
+    const nextStatus: Record<TaskStatus, TaskStatus> = {
+      "В очереди": "В работе",
+      "В работе": "Готово",
+      "Готово": "В очереди",
+    };
+    const nextLabel = nextStatus[currentTask.status];
+    const apiStatuses: Record<TaskStatus, ApiTaskStatus> = {
+      "В очереди": "queued",
+      "В работе": "in_progress",
+      "Готово": "completed",
+    };
+
+    if (apiState === "online" && !taskId.startsWith("demo-")) {
+      try {
+        const updated = await updateTaskStatus(taskId, apiStatuses[nextLabel]);
+        setTasks((current) => current.map((task) => task.id === taskId ? mapApiTask(updated) : task));
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Не удалось обновить статус задачи.");
+      }
+      return;
+    }
+
+    setTasks((current) => current.map((task) => task.id === taskId ? { ...task, status: nextLabel } : task));
   }
 
-  function submitTask(event: FormEvent<HTMLFormElement>) {
+  async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = prompt.trim();
-    if (!value) return;
-    setTasks((current) => [{ id: Date.now(), title: value, detail: "Новая задача · ожидает уточнения плана", status: "В очереди", category: "Новая задача", time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) }, ...current]);
-    setPrompt("");
-    setPage("overview");
-    setNotice("Задача добавлена в очередь. В демо-режиме ИИ-исполнение пока не подключено.");
-    window.setTimeout(() => setNotice(""), 5200);
+    if (!value || isSubmitting || apiState === "checking") return;
+
+    setIsSubmitting(true);
+    try {
+      if (apiState === "online") {
+        const created = await createTaskApi(value);
+        setTasks((current) => [mapApiTask(created), ...current]);
+        setNotice("Задача сохранена на сервере. Task Engine подготовил стартовый план; ИИ-исполнение пока не подключено.");
+      } else {
+        setTasks((current) => [{
+          id: "local-" + Date.now(),
+          title: value,
+          detail: "Локальная задача · backend недоступен",
+          status: "В очереди",
+          category: "Новая задача",
+          time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
+        }, ...current]);
+        setNotice("Backend недоступен: задача сохранена только в этом браузере.");
+      }
+      setPrompt("");
+      setPage("overview");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось сохранить задачу.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   const navItems = [
@@ -271,7 +357,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
         <button className="project-shortcut" onClick={() => setPage("projects")}><span className="project-dot purple-dot" />Запуск NEXUS</button>
         <button className="project-shortcut" onClick={() => setPage("projects")}><span className="project-dot blue-dot" />Личные задачи</button>
         <div className="sidebar-bottom">
-          <div className="usage-card"><div className="usage-title"><span>Ресурс демо</span><span>Бесплатно</span></div><div className="usage-meter"><i /></div><small>Реальные AI-запросы пока отключены</small></div>
+          <div className="usage-card"><div className="usage-title"><span>Хранилище</span><span>{apiState === "online" ? "Сервер" : "Локально"}</span></div><div className="usage-meter"><i /></div><small>{apiState === "online" ? "Локальный backend подключён" : "Серверное API недоступно"}</small></div>
           <button className="sidebar-settings" onClick={() => setNotice("Настройки появятся в следующем этапе разработки.")}><Settings2 size={17} />Настройки</button>
           <div className="profile-row"><span className="profile-avatar">Л</span><div><b>Личный аккаунт</b><small>Демо-режим</small></div><MoreHorizontal size={18} /></div>
         </div>
@@ -282,7 +368,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
       <main className="workspace-main">
         <header className="workspace-topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setShowMobileNav(true)} aria-label="Открыть меню"><Menu size={19} /></button><span className="breadcrumb">Моё пространство</span><ChevronRight size={14} /><span className="breadcrumb-current">{pageCopy[page].title}</span></div>
-          <div className="topbar-right"><span className="demo-indicator"><i /> ДЕМО</span><button className="icon-button" aria-label="Поиск" onClick={() => setNotice("Поиск по рабочему пространству появится позже.")}><Search size={17} /></button><button className="icon-button" aria-label="Справка" onClick={() => setNotice("Это демонстрационный интерфейс NEXUS. Реальные AI-интеграции будут подключены отдельно.")}><CircleHelp size={17} /></button><span className="topbar-divider" /><span className="topbar-avatar">Л</span></div>
+          <div className="topbar-right"><span className={`demo-indicator ${apiState === "online" ? "api-online" : apiState === "offline" ? "api-offline" : ""}`}><i /> {apiState === "online" ? "CORE ONLINE" : apiState === "offline" ? "LOCAL MODE" : "ПОДКЛЮЧЕНИЕ"}</span><button className="icon-button" aria-label="Поиск" onClick={() => setNotice("Поиск по рабочему пространству появится позже.")}><Search size={17} /></button><button className="icon-button" aria-label="Справка" onClick={() => setNotice("Это демонстрационный интерфейс NEXUS. Реальные AI-интеграции будут подключены отдельно.")}><CircleHelp size={17} /></button><span className="topbar-divider" /><span className="topbar-avatar">Л</span></div>
         </header>
 
         <div className="workspace-content">
@@ -293,7 +379,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
           {page === "overview" && <>
             <div className="stats-grid">
               <div className="stat-card"><div className="stat-top"><span>Активные задачи</span><span className="stat-icon stat-purple"><Activity size={16} /></span></div><strong>{tasks.filter((task) => task.status !== "Готово").length.toString().padStart(2, "0")}</strong><small><span className="stat-positive">+1</span> за сегодня</small></div>
-              <div className="stat-card"><div className="stat-top"><span>Завершено</span><span className="stat-icon stat-green"><CheckCheck size={16} /></span></div><strong>{completed.toString().padStart(2, "0")}</strong><small>Из {tasks.length} задач в демо</small></div>
+              <div className="stat-card"><div className="stat-top"><span>Завершено</span><span className="stat-icon stat-green"><CheckCheck size={16} /></span></div><strong>{completed.toString().padStart(2, "0")}</strong><small>Задач в рабочем пространстве</small></div>
               <div className="stat-card"><div className="stat-top"><span>Проекты</span><span className="stat-icon stat-blue"><FolderKanban size={16} /></span></div><strong>02</strong><small>1 активный · 1 черновик</small></div>
               <div className="stat-card"><div className="stat-top"><span>Контроль</span><span className="stat-icon stat-orange"><ShieldCheck size={16} /></span></div><strong>100%</strong><small>Все действия под контролем</small></div>
             </div>
@@ -302,26 +388,51 @@ function Workspace({ onBack }: { onBack: () => void }) {
               <div className="composer-heading"><div className="composer-spark"><WandSparkles size={18} /></div><div><h2>Что нужно сделать?</h2><p>Опишите результат — NEXUS поможет превратить его в рабочий план.</p></div><span className="composer-beta">NEXUS CORE</span></div>
               <form onSubmit={submitTask}>
                 <textarea id="task-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Например: проанализируй рынок, найди 5 перспективных ниш для небольшого бизнеса и подготовь план запуска с бюджетом до 50 000 ₽…" rows={3} />
-                <div className="composer-footer"><div className="composer-tools"><button type="button" onClick={() => setNotice("Прикрепление файлов будет добавлено вместе с файловым модулем.")}><Paperclip size={15} />Файл</button><button type="button" onClick={() => setNotice("Шаблоны задач появятся в следующем обновлении.")}><Command size={15} />Шаблоны</button><span className="composer-hint">Enter — новая строка</span></div><button className="button button-primary composer-submit" type="submit" disabled={!prompt.trim()}>Добавить задачу <ArrowRight size={15} /></button></div>
+                <div className="composer-footer"><div className="composer-tools"><button type="button" onClick={() => setNotice("Прикрепление файлов будет добавлено вместе с файловым модулем.")}><Paperclip size={15} />Файл</button><button type="button" onClick={() => setNotice("Шаблоны задач появятся в следующем обновлении.")}><Command size={15} />Шаблоны</button><span className="composer-hint">Enter — новая строка</span></div><button className="button button-primary composer-submit" type="submit" disabled={!prompt.trim() || isSubmitting || apiState === "checking"}>{isSubmitting ? "Сохраняем…" : "Добавить задачу"} <ArrowRight size={15} /></button></div>
               </form>
             </section>
 
             <section className="task-section">
               <div className="section-toolbar"><div><h2>Рабочий поток</h2><p>Задачи и их текущее состояние</p></div><div className="task-filters"><Filter size={15} />{(["Все", "В работе", "В очереди", "Готово"] as const).map((item) => <button key={item} className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div></div>
               <div className="task-list">
-                {visibleTasks.length === 0 ? <div className="empty-state"><Layers3 size={22} /><b>Здесь пока пусто</b><span>Выберите другой фильтр или добавьте задачу.</span></div> : visibleTasks.map((task) => <article className="task-row" key={task.id}><span className={`task-status-icon ${task.status === "Готово" ? "is-done" : task.status === "В работе" ? "is-active" : "is-queued"}`}>{task.status === "Готово" ? <Check size={14} /> : task.status === "В работе" ? <Activity size={14} /> : <Clock3 size={14} />}</span><div className="task-main"><b>{task.title}</b><small>{task.detail}</small></div><span className="task-category">{task.category}</span><button className={`task-status-label ${task.status === "Готово" ? "label-done" : task.status === "В работе" ? "label-active" : "label-queued"}`} onClick={() => advanceTaskStatus(task.id)} title="Нажмите, чтобы изменить статус">{task.status}</button><time>{task.time}</time><button className="icon-button task-more" aria-label={`Действия: ${task.title}`} onClick={() => setNotice("Управление задачами будет расширено после подключения backend.")}><MoreHorizontal size={17} /></button></article>)}
+                {visibleTasks.length === 0 ? <div className="empty-state"><Layers3 size={22} /><b>Здесь пока пусто</b><span>Выберите другой фильтр или добавьте задачу.</span></div> : visibleTasks.map((task) => (
+                  <div className="task-entry" key={task.id}>
+                    <article className="task-row">
+                      <span className={`task-status-icon ${task.status === "Готово" ? "is-done" : task.status === "В работе" ? "is-active" : "is-queued"}`}>
+                        {task.status === "Готово" ? <Check size={14} /> : task.status === "В работе" ? <Activity size={14} /> : <Clock3 size={14} />}
+                      </span>
+                      <div className="task-main"><b>{task.title}</b><small>{task.detail}</small></div>
+                      <span className="task-category">{task.category}</span>
+                      <button className={`task-status-label ${task.status === "Готово" ? "label-done" : task.status === "В работе" ? "label-active" : "label-queued"}`} onClick={() => advanceTaskStatus(task.id)} title="Нажмите, чтобы изменить статус">{task.status}</button>
+                      <time>{task.time}</time>
+                      <button className="icon-button task-more" aria-label={`План задачи: ${task.title}`} title="Показать план" onClick={() => setExpandedTaskId((current) => current === task.id ? null : task.id)}><ChevronDown size={17} /></button>
+                    </article>
+                    {expandedTaskId === task.id && (
+                      <div className="task-plan-panel">
+                        <div className="task-plan-heading"><b>Стартовый план</b><small>Сформирован Task Engine · без ИИ-исполнения</small></div>
+                        {task.plan ? task.plan.map((step) => (
+                          <div className="task-plan-step" key={step.id}>
+                            <span>{step.order}</span>
+                            <div><b>{step.title}</b><small>{step.description}</small></div>
+                            <em>{step.status === "completed" ? "Готово" : step.status === "in_progress" ? "В работе" : "Ожидает"}</em>
+                          </div>
+                        )) : <p className="task-plan-empty">Для этой локальной задачи серверный план ещё не создан.</p>}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
               <div className="task-list-footer"><span>Показано {visibleTasks.length} из {tasks.length} задач</span><button onClick={() => setFilter("Все")}>Сбросить фильтр <ArrowRight size={13} /></button></div>
             </section>
           </>}
 
-          {page === "projects" && <section className="content-panel"><div className="panel-title-row"><div><h2>Ваши проекты</h2><p>Демо-проекты для знакомства с логикой NEXUS.</p></div><button className="button button-primary" onClick={() => setNotice("Создание проектов появится после подключения хранилища.")}><Plus size={15} /> Создать проект</button></div><div className="project-grid"><article className="project-card"><div className="project-card-top"><span className="project-cover cover-violet"><Layers3 size={22} /></span><span className="project-state state-live">Активен</span></div><h3>Запуск NEXUS</h3><p>Разработка продукта, исследование рынка и подготовка MVP.</p><div className="project-progress"><div><span>Прогресс</span><b>35%</b></div><i><span style={{ width: "35%" }} /></i></div><div className="project-card-foot"><span>4 этапа</span><span>Обновлён сегодня</span></div></article><article className="project-card"><div className="project-card-top"><span className="project-cover cover-blue"><Compass size={22} /></span><span className="project-state state-draft">Черновик</span></div><h3>Личные задачи</h3><p>Исследования, идеи и небольшие поручения в одном месте.</p><div className="project-progress"><div><span>Прогресс</span><b>0%</b></div><i><span style={{ width: "0%" }} /></i></div><div className="project-card-foot"><span>Пока без этапов</span><span>Создан сегодня</span></div></article></div></section>}
+          {page === "projects" && <section className="content-panel"><div className="panel-title-row"><div><h2>Ваши проекты</h2><p>Проекты локального рабочего пространства NEXUS.</p></div><button className="button button-primary" onClick={() => setNotice("Создание проектов будет добавлено в следующем этапе.")}><Plus size={15} /> Создать проект</button></div><div className="project-grid"><article className="project-card"><div className="project-card-top"><span className="project-cover cover-violet"><Layers3 size={22} /></span><span className="project-state state-live">Активен</span></div><h3>Запуск NEXUS</h3><p>Разработка продукта, исследование рынка и подготовка MVP.</p><div className="project-progress"><div><span>Прогресс</span><b>35%</b></div><i><span style={{ width: "35%" }} /></i></div><div className="project-card-foot"><span>4 этапа</span><span>Обновлён сегодня</span></div></article><article className="project-card"><div className="project-card-top"><span className="project-cover cover-blue"><Compass size={22} /></span><span className="project-state state-draft">Черновик</span></div><h3>Личные задачи</h3><p>Исследования, идеи и небольшие поручения в одном месте.</p><div className="project-progress"><div><span>Прогресс</span><b>0%</b></div><i><span style={{ width: "0%" }} /></i></div><div className="project-card-foot"><span>Пока без этапов</span><span>Создан сегодня</span></div></article></div></section>}
 
           {page === "modules" && <section className="content-panel"><div className="panel-title-row"><div><h2>Инструменты NEXUS</h2><p>Модули будут подключаться к единому движку задач.</p></div><span className="planned-label">АРХИТЕКТУРА MVP</span></div><div className="workspace-module-grid">{modules.map((module) => { const Icon = module.icon; return <article className="workspace-module-card" key={module.name}><div className={`module-icon ${module.tint}`}><Icon size={20} /></div><h3>{module.name}</h3><p>{module.detail}</p><span className="module-state"><i />{module.state}</span></article>; })}</div><div className="info-callout"><LockKeyhole size={17} /><span><b>Безопасное подключение.</b> Каждый модуль получит только те права, которые вы ему разрешите. Внешние действия будут требовать подтверждения.</span></div></section>}
 
           {page === "history" && <section className="content-panel"><div className="panel-title-row"><div><h2>Последние события</h2><p>История демонстрационной рабочей среды.</p></div><span className="planned-label">ЛОКАЛЬНОЕ ДЕМО</span></div><div className="history-list"><div><span className="history-icon done"><Check size={15} /></span><div><b>Собрана структура лендинга</b><small>Проект «Запуск NEXUS» · задача отмечена выполненной</small></div><time>10:42</time></div><div><span className="history-icon progress"><Activity size={15} /></span><div><b>Начато исследование рынка</b><small>Проект «Запуск NEXUS» · анализ альтернатив</small></div><time>10:38</time></div><div><span className="history-icon created"><Plus size={15} /></span><div><b>Создано рабочее пространство</b><small>Подготовлен демонстрационный набор данных</small></div><time>10:30</time></div></div></section>}
 
-          <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.1.0</span><span><i /> Все системы демо-интерфейса доступны</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
+          <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.2.0</span><span><i /> {apiState === "online" ? "Локальный backend подключён" : apiState === "offline" ? "Работа в локальном режиме" : "Проверяем подключение API"}</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
         </div>
       </main>
     </div>
