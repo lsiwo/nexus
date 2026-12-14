@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { AuthService } from "./auth.mjs";
 
-const strongPassword = "A-very-long-unique-passphrase-2026";
+const strongPassword = "test password test password";
 
 async function withAuth(run, options = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "nexus-auth-"));
@@ -108,7 +108,7 @@ test("rejects duplicate cookies and malformed persisted credentials", async () =
   try {
     await writeFile(path.join(directory, "nexus-auth.json"), JSON.stringify({ schemaVersion: 1, user: { username: "owner" } }));
     const auth = new AuthService({ file: path.join(directory, "nexus-auth.json") });
-    await assert.rejects(auth.initialize(), /не удалось прочитать защищённую учётную запись/u);
+    await assert.rejects(auth.initialize(), /Не удалось прочитать защищённую учётную запись/iu);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

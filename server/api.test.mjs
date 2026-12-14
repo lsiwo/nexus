@@ -110,7 +110,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const setupResponse = await fetch(baseUrl + "/api/auth/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
-      body: JSON.stringify({ username: "owner", password: "A-very-long-unique-passphrase-2026" }),
+      body: JSON.stringify({ username: "owner", password: "test password test password" }),
     });
     assert.equal(setupResponse.status, 201);
     const sessionCookie = setupResponse.headers.get("set-cookie")?.split(";")[0];
@@ -132,7 +132,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const duplicateSetup = await fetch(baseUrl + "/api/auth/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
-      body: JSON.stringify({ username: "attacker", password: "A-very-long-unique-passphrase-2026" }),
+      body: JSON.stringify({ username: "attacker", password: "test password test password" }),
     });
     assert.equal(duplicateSetup.status, 409);
 
