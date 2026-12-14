@@ -154,6 +154,7 @@ export class AuditLog {
 
   async initialize() {
     if (this.initialized) return this.getStatus();
+    this.records = [];
 
     await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
     if (process.platform !== "win32") await chmod(path.dirname(this.file), 0o700);

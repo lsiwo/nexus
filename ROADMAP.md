@@ -29,6 +29,7 @@
 - [ ] Включить обязательные проверки ветки и ревью изменений в настройках GitHub.
 - [ ] Production-хранилище PostgreSQL и миграции.
 - [x] Локальная первичная настройка владельца, вход/выход и серверная авторизация API.
+- [x] Привязать локальные проекты, задачи и события к ID владельца; owner-scoped чтение/запись и fail-closed при несовпадении.
 - [x] Хеширование пароля scrypt, HttpOnly/SameSite cookie, idle/absolute session expiry и logout revocation.
 - [x] CSRF Origin requirement, login/setup rate limits и блокировка доступа к API без сессии.
 - [ ] Multi-tenant изоляция пользователей и рабочих пространств, роли и object-level authorization.
