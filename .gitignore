@@ -1,0 +1,20 @@
+node_modules
+dist
+.DS_Store
+.env
+.env.*
+!.env.example
+*.local
+
+# Local NEXUS API data (never commit user workspace data)
+data/*.json
+data/*.tmp
+*.log
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials*.json
+secrets/
