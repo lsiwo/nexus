@@ -204,7 +204,12 @@ export class AuditLog {
   }
 
   append(input) {
-    const event = normalizeEvent(input);
+    let event;
+    try {
+      event = normalizeEvent(input);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const operation = this.writeQueue.then(async () => {
       if (!this.initialized) throw new Error("Audit log has not been initialized.");
 
