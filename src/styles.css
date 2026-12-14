@@ -282,7 +282,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 3px sol
 .task-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
 .task-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a0a5b1; font-size: 8px; }
 .task-category { min-width: 92px; color: #9298a6; font-size: 8px; }
-.task-status-label { min-width: 76px; padding: 5px 7px; text-align: center; border-radius: 5px; font-size: 7px; font-weight: 800; }
+.task-status-label { min-width: 76px; padding: 5px 7px; border: 0; border-radius: 5px; cursor: pointer; text-align: center; font-size: 7px; font-weight: 800; transition: filter .15s ease; }\n.task-status-label:hover { filter: brightness(.96); }
 .label-done { color: #579a77; background: #eff8f2; }
 .label-active { color: #6e62d4; background: #f1efff; }
 .label-queued { color: #b78645; background: #fff6e9; }
