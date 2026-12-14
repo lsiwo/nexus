@@ -49,13 +49,6 @@ test("отклоняет управляющие bidi-символы, маски�
   );
 });
 
-test("отклоняет управляющие bidi-символы, маскирующие текст", () => {
-  assert.throws(
-    () => createTask({ title: "safe\\u202Etxt" }),
-    (error) => error instanceof TaskEngineError && error.code === "bidi_control_character",
-  );
-});
-
 test("разрешает только последовательный жизненный цикл задачи", () => {
   const created = createTask({ title: "Проверить рынок РФ" });
   const started = transitionTask(created, TASK_STATUSES.IN_PROGRESS);

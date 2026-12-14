@@ -125,21 +125,24 @@ export class RateLimiter {
   }
 
   consume(key, method, now = Date.now()) {
+    const isRead = method === "GET";
+    const limit = isRead ? this.readLimit : this.writeLimit;
+    const bucketKey = key + (isRead ? ":read" : ":write");
+
     if (this.clients.size >= this.maxClients) {
       for (const [clientKey, bucket] of this.clients) {
         if (now - bucket.startedAt >= this.windowMs) this.clients.delete(clientKey);
       }
-      if (this.clients.size >= this.maxClients && !this.clients.has(key)) {
+      if (this.clients.size >= this.maxClients && !this.clients.has(bucketKey)) {
         return { allowed: false, retryAfterSeconds: Math.ceil(this.windowMs / 1000) };
       }
     }
 
-    const limit = method === "GET" ? this.readLimit : this.writeLimit;
-    let bucket = this.clients.get(key);
+    let bucket = this.clients.get(bucketKey);
 
     if (!bucket || now - bucket.startedAt >= this.windowMs) {
       bucket = { startedAt: now, count: 0 };
-      this.clients.set(key, bucket);
+      this.clients.set(bucketKey, bucket);
     }
 
     if (bucket.count >= limit) {
