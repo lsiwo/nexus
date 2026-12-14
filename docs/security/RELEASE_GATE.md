@@ -26,8 +26,8 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [ ] Prompt-injection adversarial test suite across files, web pages, emails, and tool outputs.
 - [x] Dependency lockfile committed; CI uses `npm ci`, runs `npm audit`, and generates a CycloneDX SBOM artifact.
 - [x] CI actions pinned to reviewed commit SHAs; Dependabot monitors action updates.
-- [x] Pull requests run GitHub Dependency Review, blocking high/critical dependency findings.
 - [ ] Protected branches, required checks, and code-owner review enabled in GitHub repository settings.
+- [ ] Enable GitHub Dependency Graph in repository settings and activate PR Dependency Review for high/critical dependency findings.
 - [ ] CodeQL, secret scanning, dependency review, and artifact integrity checks passing on the release commit.
 - [ ] Independent security review / penetration test and remediation of critical/high findings.
 - [ ] Incident response, data export/deletion, retention, and recovery procedures documented.
