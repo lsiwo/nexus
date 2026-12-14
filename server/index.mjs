@@ -21,7 +21,7 @@ const maxBodyBytes = 32 * 1024;
 const allowedOrigins = getAllowedOrigins();
 const rateLimiter = new RateLimiter({
   windowMs: 60_000,
-  readLimit: 120,
+  readLimit: 180,
   writeLimit: 20,
   maxClients: 1024,
 });
