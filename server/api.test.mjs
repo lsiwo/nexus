@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { readFile, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -48,6 +48,23 @@ async function stopChild(child) {
   child.kill();
   await Promise.race([exited, delay(3000)]);
 }
+
+test("blocks production startup until authentication and authorization exist", () => {
+  const result = spawnSync(process.execPath, ["server/index.mjs"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      API_PORT: "8787",
+      NEXUS_DATA_DIR: path.join(os.tmpdir(), "nexus-production-must-not-start"),
+    },
+    encoding: "utf8",
+    timeout: 3000,
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /запуск API в production заблокирован/u);
+});
 
 test("HTTP API creates, transitions and persists tasks with security controls", async () => {
   const dataDirectory = path.join(os.tmpdir(), "nexus-core-api-" + randomUUID());

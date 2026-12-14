@@ -9,6 +9,10 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error("API_PORT должен быть целым числом от 1024 до 65535.");
 }
 
+if (process.env.NODE_ENV === "production") {
+  throw new Error("NEXUS Core 0.3 не имеет аутентификации: запуск API в production заблокирован.");
+}
+
 const maxBodyBytes = 32 * 1024;
 const allowedOrigins = getAllowedOrigins();
 const rateLimiter = new RateLimiter({
