@@ -30,7 +30,8 @@
 - [ ] Включить GitHub Dependency Graph в настройках репозитория и затем добавить PR Dependency Review с блокировкой high/critical уязвимостей.
 - [ ] Включить обязательные проверки ветки и ревью изменений в настройках GitHub.
 - [x] Подготовить первую PostgreSQL-схему multi-workspace с ролями и RLS; проверить миграцию и tenant-isolation SQL-тесты на PostgreSQL 17 в CI (основа, пока не подключённая к API).
-- [ ] Подключить PostgreSQL к runtime API, добавить migration runner с checksum/lock и отдельную least-privilege runtime-учётную запись; провести backup/restore drills.
+- [x] Добавить migration runner с PostgreSQL advisory lock, SHA-256 checksum и атомарной фиксацией миграции вместе с записью в schema_migrations; проверить повторный запуск в CI.
+- [ ] Подключить PostgreSQL к runtime API, создать отдельную least-privilege runtime-учётную запись и провести backup/restore drills.
 - [x] Локальная первичная настройка владельца, вход/выход и серверная авторизация API.
 - [x] Привязать локальные проекты, задачи и события к ID владельца; owner-scoped чтение/запись и fail-closed при несовпадении.
 - [x] Хеширование пароля scrypt, HttpOnly/SameSite cookie, idle/absolute session expiry и logout revocation.

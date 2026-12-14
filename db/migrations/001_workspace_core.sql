@@ -1,6 +1,5 @@
-BEGIN;
 
-CREATE SCHEMA nexus;
+CREATE SCHEMA IF NOT EXISTS nexus;
 
 DO $$
 BEGIN
@@ -319,4 +318,3 @@ GRANT SELECT ON nexus.users, nexus.workspaces, nexus.workspace_memberships TO ne
 GRANT SELECT, INSERT, UPDATE, DELETE ON nexus.projects, nexus.tasks TO nexus_app;
 GRANT SELECT, INSERT ON nexus.task_brief_versions, nexus.workspace_events, nexus.security_audit_events TO nexus_app;
 
-COMMIT;
