@@ -4,10 +4,9 @@ title = "NEXUS Gitleaks configuration"
 useDefault = true
 
 [[allowlists]]
-description = "Historical synthetic test-only password fixture; not a credential"
-regexTarget = "match"
-regexes = [
-  '''A-very-long-unique-passphrase-2026''',
+description = "Known synthetic test-only password fixture introduced in this commit; no credentials were added"
+commits = [
+  '''dd45beec0d35cb0c23f2fb081594fda605d155ae''',
 ]
 paths = [
   '''server/auth\.test\.mjs''',
