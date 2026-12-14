@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowDownRight,
@@ -201,16 +201,28 @@ function CheckCircle() {
   return <span className="check-circle"><Check size={12} /></span>;
 }
 
+function loadSavedTasks(): Task[] {
+  try {
+    const raw = window.localStorage.getItem("nexus.tasks.v1");
+    if (!raw) return initialTasks;
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed as Task[];
+  } catch {
+    // Ignore invalid or unavailable local storage and start with demo data.
+  }
+  return initialTasks;
+}
+
 function Workspace({ onBack }: { onBack: () => void }) {
   const [page, setPage] = useState<Page>("overview");
   const [prompt, setPrompt] = useState("");
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [tasks, setTasks] = useState<Task[]>(loadSavedTasks);
   const [filter, setFilter] = useState<"Все" | TaskStatus>("Все");
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
 
   const visibleTasks = useMemo(() => filter === "Все" ? tasks : tasks.filter((task) => task.status === filter), [filter, tasks]);
-  const completed = tasks.filter((task) => task.status === "Готово").length;
+  const completed = tasks.filter((task) => task.status === "Готово").length;\n\n  useEffect(() => {\n    try {\n      window.localStorage.setItem("nexus.tasks.v1", JSON.stringify(tasks));\n    } catch {\n      setNotice("Не удалось сохранить задачи в этом браузере.");\n    }\n  }, [tasks]);\n\n  function advanceTaskStatus(taskId: number) {\n    const nextStatus: Record<TaskStatus, TaskStatus> = { "В очереди": "В работе", "В работе": "Готово", "Готово": "В очереди" };\n    setTasks((current) => current.map((task) => task.id === taskId ? { ...task, status: nextStatus[task.status] } : task));\n  }
 
   function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -284,7 +296,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
             <section className="task-section">
               <div className="section-toolbar"><div><h2>Рабочий поток</h2><p>Задачи и их текущее состояние</p></div><div className="task-filters"><Filter size={15} />{(["Все", "В работе", "В очереди", "Готово"] as const).map((item) => <button key={item} className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div></div>
               <div className="task-list">
-                {visibleTasks.length === 0 ? <div className="empty-state"><Layers3 size={22} /><b>Здесь пока пусто</b><span>Выберите другой фильтр или добавьте задачу.</span></div> : visibleTasks.map((task) => <article className="task-row" key={task.id}><span className={`task-status-icon ${task.status === "Готово" ? "is-done" : task.status === "В работе" ? "is-active" : "is-queued"}`}>{task.status === "Готово" ? <Check size={14} /> : task.status === "В работе" ? <Activity size={14} /> : <Clock3 size={14} />}</span><div className="task-main"><b>{task.title}</b><small>{task.detail}</small></div><span className="task-category">{task.category}</span><span className={`task-status-label ${task.status === "Готово" ? "label-done" : task.status === "В работе" ? "label-active" : "label-queued"}`}>{task.status}</span><time>{task.time}</time><button className="icon-button task-more" aria-label={`Действия: ${task.title}`} onClick={() => setNotice("Управление задачами будет расширено после подключения backend.")}><MoreHorizontal size={17} /></button></article>)}
+                {visibleTasks.length === 0 ? <div className="empty-state"><Layers3 size={22} /><b>Здесь пока пусто</b><span>Выберите другой фильтр или добавьте задачу.</span></div> : visibleTasks.map((task) => <article className="task-row" key={task.id}><span className={`task-status-icon ${task.status === "Готово" ? "is-done" : task.status === "В работе" ? "is-active" : "is-queued"}`}>{task.status === "Готово" ? <Check size={14} /> : task.status === "В работе" ? <Activity size={14} /> : <Clock3 size={14} />}</span><div className="task-main"><b>{task.title}</b><small>{task.detail}</small></div><span className="task-category">{task.category}</span><button className={`task-status-label ${task.status === "Готово" ? "label-done" : task.status === "В работе" ? "label-active" : "label-queued"}`} onClick={() => advanceTaskStatus(task.id)} title="Нажмите, чтобы изменить статус">{task.status}</button><time>{task.time}</time><button className="icon-button task-more" aria-label={`Действия: ${task.title}`} onClick={() => setNotice("Управление задачами будет расширено после подключения backend.")}><MoreHorizontal size={17} /></button></article>)}
               </div>
               <div className="task-list-footer"><span>Показано {visibleTasks.length} из {tasks.length} задач</span><button onClick={() => setFilter("Все")}>Сбросить фильтр <ArrowRight size={13} /></button></div>
             </section>
