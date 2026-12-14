@@ -102,17 +102,16 @@ INSERT INTO nexus.security_audit_events (
   repeat('1', 64)
 );
 
-DO $$
-DECLARE
-  affected integer;
+DO $
 BEGIN
   UPDATE nexus.security_audit_events
     SET decision = 'allowed'
     WHERE id = '88888888-8888-4888-8888-888888888888';
-  GET DIAGNOSTICS affected = ROW_COUNT;
-  IF affected <> 0 THEN RAISE EXCEPTION 'audit record was mutable'; END IF;
+  RAISE EXCEPTION 'audit record was unexpectedly mutable';
+EXCEPTION WHEN insufficient_privilege THEN
+  NULL;
 END
-$$;
+$;
 
 SELECT set_config('nexus.user_id', '33333333-3333-4333-8333-333333333333', true);
 SELECT set_config('nexus.workspace_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
