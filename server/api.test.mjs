@@ -63,7 +63,7 @@ test("blocks production startup until authentication and authorization exist", (
   });
 
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /запуск API в production заблокирован/u);
+  assert.match(result.stderr, /Публичный production-запуск NEXUS заблокирован/u);
 });
 
 test("HTTP API creates, transitions and persists tasks with security controls", async () => {
@@ -88,11 +88,53 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const healthResponse = await fetch(baseUrl + "/api/health");
     const health = await healthResponse.json();
     assert.equal(health.status, "ok");
-    assert.equal(health.authentication, "not-enabled");
+    assert.equal(health.authentication, "single-owner-session-cookie");
     assert.equal(health.networkScope, "loopback-only");
     assert.equal(healthResponse.headers.get("x-content-type-options"), "nosniff");
     assert.equal(healthResponse.headers.get("x-frame-options"), "DENY");
     assert.equal(healthResponse.headers.get("content-security-policy")?.includes("default-src 'none'"), true);
+
+    const initialAuthStatus = await fetch(baseUrl + "/api/auth/status");
+    assert.equal((await initialAuthStatus.json()).setupRequired, true);
+
+    const unauthenticatedTasks = await fetch(baseUrl + "/api/tasks");
+    assert.equal(unauthenticatedTasks.status, 401);
+
+    const weakSetup = await fetch(baseUrl + "/api/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ username: "owner", password: "short" }),
+    });
+    assert.equal(weakSetup.status, 422);
+
+    const setupResponse = await fetch(baseUrl + "/api/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ username: "owner", password: "A-very-long-unique-passphrase-2026" }),
+    });
+    assert.equal(setupResponse.status, 201);
+    const sessionCookie = setupResponse.headers.get("set-cookie")?.split(";")[0];
+    assert.ok(sessionCookie);
+
+    const authenticatedStatus = await fetch(baseUrl + "/api/auth/status", { headers: { Cookie: sessionCookie } });
+    assert.equal((await authenticatedStatus.json()).authenticated, true);
+
+    const meResponse = await fetch(baseUrl + "/api/auth/me", { headers: { Cookie: sessionCookie } });
+    assert.equal((await meResponse.json()).user.username, "owner");
+
+    const wrongLogin = await fetch(baseUrl + "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ username: "owner", password: "wrong-password-value" }),
+    });
+    assert.equal(wrongLogin.status, 401);
+
+    const duplicateSetup = await fetch(baseUrl + "/api/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ username: "attacker", password: "A-very-long-unique-passphrase-2026" }),
+    });
+    assert.equal(duplicateSetup.status, 409);
 
     const crossOrigin = await fetch(baseUrl + "/api/tasks", {
       method: "POST",
@@ -118,28 +160,28 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
 
     const wrongContentType = await fetch(baseUrl + "/api/tasks", {
       method: "POST",
-      headers: { "Content-Type": "text/plain" },
+      headers: { "Content-Type": "text/plain", Origin: "http://127.0.0.1:5173" },
       body: JSON.stringify({ title: "Неправильный Content-Type" }),
     });
     assert.equal(wrongContentType.status, 415);
 
     const malformedJson = await fetch(baseUrl + "/api/tasks", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
       body: "{invalid",
     });
     assert.equal(malformedJson.status, 400);
 
     const oversized = await fetch(baseUrl + "/api/tasks", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
       body: JSON.stringify({ title: "Большой запрос", description: "x".repeat(40_000) }),
     });
     assert.equal(oversized.status, 413);
 
     const unknownField = await fetch(baseUrl + "/api/tasks", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
       body: JSON.stringify({ title: "Попытка передать лишнее", isAdmin: true }),
     });
     assert.equal(unknownField.status, 422);
@@ -149,6 +191,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
       headers: {
         "Content-Type": "application/json",
         Origin: "http://127.0.0.1:5173",
+        Cookie: sessionCookie,
       },
       body: JSON.stringify({
         title: "Создать интеграционный тест",
@@ -162,7 +205,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
 
     const startedResponse = await fetch(baseUrl + "/api/tasks/" + created.id + "/status", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
       body: JSON.stringify({ status: "in_progress" }),
     });
     assert.equal(startedResponse.status, 200);
@@ -172,7 +215,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
 
     const completedResponse = await fetch(baseUrl + "/api/tasks/" + created.id + "/status", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
       body: JSON.stringify({ status: "completed" }),
     });
     assert.equal(completedResponse.status, 200);
@@ -182,25 +225,25 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
 
     const invalidTransition = await fetch(baseUrl + "/api/tasks/" + created.id + "/status", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
       body: JSON.stringify({ status: "in_progress" }),
     });
     assert.equal(invalidTransition.status, 409);
 
-    const malformedId = await fetch(baseUrl + "/api/tasks/not-a-uuid");
+    const malformedId = await fetch(baseUrl + "/api/tasks/not-a-uuid", { headers: { Cookie: sessionCookie } });
     assert.equal(malformedId.status, 400);
 
-    const invalidProjectFilter = await fetch(baseUrl + "/api/tasks?projectId=..%2Fother");
+    const invalidProjectFilter = await fetch(baseUrl + "/api/tasks?projectId=..%2Fother", { headers: { Cookie: sessionCookie } });
     assert.equal(invalidProjectFilter.status, 400);
 
     const extraStatusField = await fetch(baseUrl + "/api/tasks/" + created.id + "/status", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
       body: JSON.stringify({ status: "queued", isAdmin: true }),
     });
     assert.equal(extraStatusField.status, 422);
 
-    const eventsResponse = await fetch(baseUrl + "/api/events");
+    const eventsResponse = await fetch(baseUrl + "/api/events", { headers: { Cookie: sessionCookie } });
     const events = (await eventsResponse.json()).events;
     assert.equal(events.some((event) => event.taskId === created.id && event.type === "task.created"), true);
 
@@ -210,6 +253,16 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const directoryStat = await stat(dataDirectory);
     assert.equal(dataFileStat.mode & 0o777, 0o600);
     assert.equal(directoryStat.mode & 0o777, 0o700);
+
+    const logoutResponse = await fetch(baseUrl + "/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
+      body: "{}",
+    });
+    assert.equal(logoutResponse.status, 200);
+    assert.match(logoutResponse.headers.get("set-cookie") || "", /Max-Age=0/u);
+    const afterLogout = await fetch(baseUrl + "/api/tasks", { headers: { Cookie: sessionCookie } });
+    assert.equal(afterLogout.status, 401);
   } finally {
     await stopChild(child);
     await rm(dataDirectory, { recursive: true, force: true });

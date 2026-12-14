@@ -466,3 +466,27 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 3px sol
   .task-plan-step { grid-template-columns: 22px 1fr; }
   .task-plan-step em { grid-column: 2; }
 }
+
+
+/* NEXUS Core 0.4 — first-owner setup and secure sign-in */
+.auth-screen { min-height: 100vh; display: grid; place-items: center; padding: 28px 18px; background: radial-gradient(circle at 15% 10%, rgba(119,104,226,.12), transparent 34%), #f6f7fb; }
+.auth-card { width: min(100%, 460px); padding: 34px; border: 1px solid #e9eaf1; border-radius: 22px; background: rgba(255,255,255,.96); box-shadow: 0 24px 80px rgba(31,35,58,.10); }
+.auth-brand { margin-bottom: 28px; }
+.auth-eyebrow { display: flex; align-items: center; gap: 7px; color: #7771bd; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.auth-card h1 { margin: 15px 0 9px; color: #202334; font-size: clamp(25px, 5vw, 32px); line-height: 1.15; letter-spacing: -.04em; }
+.auth-description, .auth-state p { margin: 0; color: #7d8292; font-size: 13px; line-height: 1.7; }
+.auth-form { display: flex; flex-direction: column; gap: 9px; margin-top: 24px; }
+.auth-form label { margin-top: 6px; color: #4b5060; font-size: 11px; font-weight: 700; }
+.auth-form input { width: 100%; min-height: 45px; padding: 0 13px; border: 1px solid #e3e5ed; border-radius: 10px; outline: none; background: #fbfbfd; color: #292d3d; font: inherit; font-size: 13px; transition: border-color .18s, box-shadow .18s; }
+.auth-form input:focus { border-color: #8b80e9; box-shadow: 0 0 0 3px rgba(139,128,233,.12); }
+.auth-hint { margin: 0 0 4px; color: #9297a5; font-size: 10px; line-height: 1.5; }
+.auth-submit { width: 100%; justify-content: center; min-height: 46px; margin-top: 9px; gap: 8px; }
+.auth-submit:disabled { opacity: .55; cursor: not-allowed; }
+.auth-error { padding: 10px 12px; border: 1px solid #f3d4d4; border-radius: 9px; background: #fff6f6; color: #b34f59; font-size: 11px; line-height: 1.5; }
+.auth-back { display: block; margin: 20px auto 0; border: 0; background: none; color: #777c8d; font: inherit; font-size: 11px; cursor: pointer; }
+.auth-footnote { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 23px; padding-top: 16px; border-top: 1px solid #f0f1f5; color: #969baa; font-size: 9px; }
+.auth-state { padding: 24px 0 10px; text-align: center; }
+.auth-state .auth-submit { margin-top: 20px; }
+.auth-spinner { width: 25px; height: 25px; display: inline-block; border: 2px solid #e8e5fb; border-top-color: #786ce0; border-radius: 50%; animation: nexus-auth-spin .8s linear infinite; }
+@keyframes nexus-auth-spin { to { transform: rotate(360deg); } }
+@media (max-width: 520px) { .auth-card { padding: 26px 21px; border-radius: 17px; } }

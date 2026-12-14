@@ -47,7 +47,7 @@ test("requires JSON content type for state-changing requests", () => {
   const request = makeRequest({
     method: "POST",
     url: "/api/tasks",
-    headers: { host: "127.0.0.1:8787", "content-type": "text/plain" },
+    headers: { host: "127.0.0.1:8787", origin: "http://127.0.0.1:5173", "content-type": "text/plain" },
   });
   assert.equal(validateIncomingRequest(request, { port: 8787 }).code, "json_required");
 });
@@ -69,4 +69,13 @@ test("rate limiter caps reads and writes and expires old windows", () => {
   assert.equal(blocked.allowed, false);
   assert.equal(blocked.retryAfterSeconds, 1);
   assert.equal(limiter.consume("127.0.0.1", "POST", 2000).allowed, true);
+});
+
+test("requires an explicit allowed Origin for state-changing requests", () => {
+  const missingOrigin = makeRequest({
+    method: "POST",
+    url: "/api/tasks",
+    headers: { host: "127.0.0.1:8787", "content-type": "application/json" },
+  });
+  assert.equal(validateIncomingRequest(missingOrigin, { port: 8787 }).code, "origin_required");
 });

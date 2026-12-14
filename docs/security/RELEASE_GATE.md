@@ -2,20 +2,30 @@
 
 Do not mark NEXUS ready for public beta until all required checks below are completed and evidence is attached to the release.
 
-- [ ] Authentication with secure session/token lifecycle.
-- [ ] Server-side authorization on every object and action.
+## Implemented for the local single-owner prototype
+
+- [x] First-run creation of one owner account; duplicate setup is rejected.
+- [x] Passwords stored as salted scrypt hashes; no plaintext password storage.
+- [x] Server-side session validation with opaque tokens, HttpOnly/SameSite=Strict cookies, idle and absolute expiry, logout revocation, and a bounded session count.
+- [x] All current project/task/event endpoints require an authenticated owner session.
+- [x] State-changing requests require an exact allowed Origin; cross-site Fetch Metadata is rejected.
+- [x] Login and setup rate limits; unauthenticated API access tests.
+- [x] Production API startup blocked while production infrastructure and independent review are incomplete.
+
+## Still required before hosted beta
+
+- [ ] Multi-user identity, account recovery, roles, and server-side object-level authorization.
 - [ ] Tenant isolation tests, including cross-tenant IDOR tests.
-- [ ] CSRF protection for cookie-authenticated state changes.
 - [ ] PostgreSQL with least-privilege roles, migrations, backups, and restore drills.
+- [ ] Production identity/session management, secure cookies, CSRF tokens where appropriate, and TLS/HSTS at the edge.
 - [ ] Secret manager, short-lived credentials, rotation, and redaction.
-- [ ] HTTPS, secure cookies, HSTS at the production edge, CSP, and security headers.
-- [ ] API schema validation, abuse quotas, bot detection, and alerting.
+- [ ] API schema validation, distributed abuse quotas, bot detection, and alerting.
 - [ ] AI tool broker with default-deny policy, sandboxing, egress controls, and explicit approval gates.
 - [ ] Prompt-injection adversarial test suite across files, web pages, emails, and tool outputs.
 - [ ] Dependency lockfile committed; dependency audit and SBOM generated.
 - [x] CI actions pinned to reviewed commit SHAs; Dependabot monitors action updates.
 - [ ] Protected branches, required checks, and code-owner review enabled in GitHub repository settings.
-- [ ] CodeQL, secret scanning, dependency review, and artifact integrity checks passing.
+- [ ] CodeQL, secret scanning, dependency review, and artifact integrity checks passing on the release commit.
 - [ ] Independent security review / penetration test and remediation of critical/high findings.
 - [ ] Incident response, data export/deletion, retention, and recovery procedures documented.
 

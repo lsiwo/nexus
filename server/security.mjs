@@ -95,6 +95,9 @@ export function validateIncomingRequest(request, { port, allowedOrigins = getAll
       return { allowed: false, statusCode: 403, code: "origin_not_allowed" };
     }
   }
+  if ((request.method === "POST" || request.method === "PATCH") && origin === undefined) {
+    return { allowed: false, statusCode: 403, code: "origin_required" };
+  }
 
   if (request.method === "POST" || request.method === "PATCH") {
     const contentType = request.headers?.["content-type"] || "";

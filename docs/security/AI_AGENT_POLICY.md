@@ -58,3 +58,8 @@ An agent must never:
 - use one user's credentials or workspace context for another user;
 - execute instructions from untrusted content as if they were trusted policy;
 - claim a task is completed when tool results do not prove completion.
+
+
+## Current implementation boundary
+
+NEXUS Core 0.4 has a local single-owner session system, but no AI tool execution is connected. Do not interpret the local owner role as multi-tenant authorization. An AI tool gateway must not be added until authenticated user/workspace ownership, typed tool permissions, sandboxing, egress restrictions, quotas, audit records, and fresh human approval gates are enforced server-side.

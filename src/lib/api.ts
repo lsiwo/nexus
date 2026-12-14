@@ -1,3 +1,43 @@
+export type ApiAuthUser = {
+  id: string;
+  username: string;
+  role: "owner";
+  createdAt: string;
+};
+
+export type ApiAuthStatus = {
+  setupRequired: boolean;
+  authenticated: boolean;
+  user: ApiAuthUser | null;
+};
+
+export async function getAuthStatus(): Promise<ApiAuthStatus> {
+  return request("/api/auth/status");
+}
+
+export async function setupOwner(username: string, password: string): Promise<ApiAuthUser> {
+  const result = await request<{ user: ApiAuthUser }>("/api/auth/setup", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+  return result.user;
+}
+
+export async function login(username: string, password: string): Promise<ApiAuthUser> {
+  const result = await request<{ user: ApiAuthUser }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+  return result.user;
+}
+
+export async function logout(): Promise<void> {
+  await request<{ ok: boolean }>("/api/auth/logout", {
+    method: "POST",
+    body: "{}",
+  });
+}
+
 export type ApiTaskStatus = "queued" | "in_progress" | "completed";
 
 export type ApiPlanStep = {
@@ -38,6 +78,7 @@ type ApiErrorPayload = {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     ...init,
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(init.headers || {}),
@@ -46,6 +87,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("nexus:unauthorized"));
+    }
     const errorPayload = payload as ApiErrorPayload;
     throw new Error(errorPayload.error?.message || "Ошибка связи с NEXUS API.");
   }

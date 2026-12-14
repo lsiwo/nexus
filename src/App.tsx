@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { createTask as createTaskApi, getApiHealth, listEvents, listProjects, listTasks, updateTaskStatus, type ApiEvent, type ApiProject, type ApiTask, type ApiTaskStatus } from "./lib/api";
+import { createTask as createTaskApi, getApiHealth, getAuthStatus, listEvents, listProjects, listTasks, login as loginApi, logout as logoutApi, setupOwner as setupOwnerApi, updateTaskStatus, type ApiEvent, type ApiProject, type ApiTask, type ApiTaskStatus } from "./lib/api";
 import {
   Activity,
   ArrowDownRight,
@@ -23,6 +23,7 @@ import {
   Layers3,
   LayoutDashboard,
   LockKeyhole,
+  LogOut,
   Menu,
   MoreHorizontal,
   Paperclip,
@@ -53,33 +54,6 @@ type Task = {
   projectId?: string;
   plan?: ApiTask["plan"];
 };
-
-const initialTasks: Task[] = [
-  {
-    id: "demo-1",
-    title: "Собрать структуру лендинга",
-    detail: "Экран, оффер, сценарий первого запуска",
-    status: "Готово",
-    category: "Продукт",
-    time: "10:42",
-  },
-  {
-    id: "demo-2",
-    title: "Проверить конкурентов в РФ",
-    detail: "Найти свободную нишу и сформулировать отличие",
-    status: "В работе",
-    category: "Исследование",
-    time: "10:38",
-  },
-  {
-    id: "demo-3",
-    title: "Подготовить модель тарифов",
-    detail: "Лимиты, себестоимость, маржинальность",
-    status: "В очереди",
-    category: "Экономика",
-    time: "10:35",
-  },
-];
 
 function mapApiTask(task: ApiTask): Task {
   const statusLabels: Record<ApiTaskStatus, TaskStatus> = {
@@ -142,7 +116,7 @@ function Home({ onOpen }: { onOpen: () => void }) {
           <a href="#principles">Подход</a>
         </nav>
         <div className="header-actions">
-          <button className="button button-quiet header-login" onClick={onOpen}>Войти в демо</button>
+          <button className="button button-quiet header-login" onClick={onOpen}>Войти</button>
           <button className="button button-dark header-cta" onClick={onOpen}>Открыть NEXUS <ArrowUpRight size={15} /></button>
         </div>
       </header>
@@ -216,7 +190,7 @@ function Home({ onOpen }: { onOpen: () => void }) {
         </section>
 
         <section className="principles-section" id="principles">
-          <div className="principles-copy"><div className="eyebrow eyebrow-light">ФУНДАМЕНТ NEXUS</div><h2>ИИ работает.<br /><span>Человек управляет.</span></h2><p>Система не должна скрывать свои действия. Пользователь видит план, стоимость, ход выполнения и подтверждает всё, что может повлиять на его деньги, данные или внешние сервисы.</p><button className="button button-white" onClick={onOpen}>Открыть демо <ArrowUpRight size={16} /></button></div>
+          <div className="principles-copy"><div className="eyebrow eyebrow-light">ФУНДАМЕНТ NEXUS</div><h2>ИИ работает.<br /><span>Человек управляет.</span></h2><p>Система не должна скрывать свои действия. Пользователь видит план, стоимость, ход выполнения и подтверждает всё, что может повлиять на его деньги, данные или внешние сервисы.</p><button className="button button-white" onClick={onOpen}>Открыть NEXUS <ArrowUpRight size={16} /></button></div>
           <div className="principle-list"><div><span>01</span><div><b>Прозрачность</b><small>Понятно, что делает система и почему.</small></div><ShieldCheck size={19} /></div><div><span>02</span><div><b>Контроль расходов</b><small>Лимиты и подтверждение платных действий.</small></div><Gauge size={19} /></div><div><span>03</span><div><b>Свои данные и файлы</b><small>Результаты не теряются в истории чата.</small></div><Layers3 size={19} /></div><div><span>04</span><div><b>Проверяемость</b><small>Критерии и статусы без выдуманной готовности.</small></div><CheckCheck size={19} /></div></div>
         </section>
 
@@ -232,22 +206,10 @@ function CheckCircle() {
   return <span className="check-circle"><Check size={12} /></span>;
 }
 
-function loadSavedTasks(): Task[] {
-  try {
-    const raw = window.localStorage.getItem("nexus.tasks.v1");
-    if (!raw) return initialTasks;
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed as Task[];
-  } catch {
-    // Ignore invalid or unavailable local storage and start with demo data.
-  }
-  return initialTasks;
-}
-
-function Workspace({ onBack }: { onBack: () => void }) {
+function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => void }) {
   const [page, setPage] = useState<Page>("overview");
   const [prompt, setPrompt] = useState("");
-  const [tasks, setTasks] = useState<Task[]>(loadSavedTasks);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<ApiProject[]>([]);
   const [events, setEvents] = useState<ApiEvent[]>([]);
   const [apiState, setApiState] = useState<"checking" | "online" | "offline">("checking");
@@ -280,13 +242,15 @@ function Workspace({ onBack }: { onBack: () => void }) {
     };
   }, []);
 
-  useEffect(() => {
+  async function handleLogout() {
     try {
-      window.localStorage.setItem("nexus.tasks.v1", JSON.stringify(tasks));
+      await logoutApi();
     } catch {
-      setNotice("Не удалось сохранить задачи в этом браузере.");
+      // Local logout still closes the workspace if the API is unreachable.
+    } finally {
+      onLogout();
     }
-  }, [tasks]);
+  }
 
   async function refreshEvents() {
     try {
@@ -383,7 +347,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
         <div className="sidebar-bottom">
           <div className="usage-card"><div className="usage-title"><span>Хранилище</span><span>{apiState === "online" ? "Сервер" : "Локально"}</span></div><div className="usage-meter"><i /></div><small>{apiState === "online" ? "Локальный backend подключён" : "Серверное API недоступно"}</small></div>
           <button className="sidebar-settings" onClick={() => setNotice("Настройки появятся в следующем этапе разработки.")}><Settings2 size={17} />Настройки</button>
-          <div className="profile-row"><span className="profile-avatar">Л</span><div><b>Личный аккаунт</b><small>Демо-режим</small></div><MoreHorizontal size={18} /></div>
+          <div className="profile-row"><span className="profile-avatar">В</span><div><b>Владелец NEXUS</b><small>Защищённая сессия</small></div><MoreHorizontal size={18} /></div>
         </div>
       </aside>
 
@@ -392,7 +356,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
       <main className="workspace-main">
         <header className="workspace-topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setShowMobileNav(true)} aria-label="Открыть меню"><Menu size={19} /></button><span className="breadcrumb">Моё пространство</span><ChevronRight size={14} /><span className="breadcrumb-current">{pageCopy[page].title}</span></div>
-          <div className="topbar-right"><span className={`demo-indicator ${apiState === "online" ? "api-online" : apiState === "offline" ? "api-offline" : ""}`}><i /> {apiState === "online" ? "CORE ONLINE" : apiState === "offline" ? "LOCAL MODE" : "ПОДКЛЮЧЕНИЕ"}</span><button className="icon-button" aria-label="Поиск" onClick={() => setNotice("Поиск по рабочему пространству появится позже.")}><Search size={17} /></button><button className="icon-button" aria-label="Справка" onClick={() => setNotice("Это демонстрационный интерфейс NEXUS. Реальные AI-интеграции будут подключены отдельно.")}><CircleHelp size={17} /></button><span className="topbar-divider" /><span className="topbar-avatar">Л</span></div>
+          <div className="topbar-right"><span className={`demo-indicator ${apiState === "online" ? "api-online" : apiState === "offline" ? "api-offline" : ""}`}><i /> {apiState === "online" ? "CORE ONLINE" : apiState === "offline" ? "LOCAL MODE" : "ПОДКЛЮЧЕНИЕ"}</span><button className="icon-button" aria-label="Поиск" onClick={() => setNotice("Поиск по рабочему пространству появится позже.")}><Search size={17} /></button><button className="icon-button" aria-label="Справка" onClick={() => setNotice("Это демонстрационный интерфейс NEXUS. Реальные AI-интеграции будут подключены отдельно.")}><CircleHelp size={17} /></button><span className="topbar-divider" /><button className="icon-button" aria-label="Выйти из аккаунта" title="Выйти из аккаунта" onClick={() => void handleLogout()}><LogOut size={17} /></button><span className="topbar-avatar">В</span></div>
         </header>
 
         <div className="workspace-content">
@@ -494,14 +458,118 @@ function Workspace({ onBack }: { onBack: () => void }) {
             </div>}
           </section>}
 
-          <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.2.0</span><span><i /> {apiState === "online" ? "Локальный backend подключён" : apiState === "offline" ? "Работа в локальном режиме" : "Проверяем подключение API"}</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
+          <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.4.0</span><span><i /> {apiState === "online" ? "Локальный backend подключён" : apiState === "offline" ? "Работа в локальном режиме" : "Проверяем подключение API"}</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
         </div>
       </main>
     </div>
   );
 }
 
+type AuthMode = "checking" | "setup" | "login" | "offline" | "authenticated";
+
+function AuthGate({ onBack }: { onBack: () => void }) {
+  const [mode, setMode] = useState<AuthMode>("checking");
+  const [username, setUsername] = useState("owner");
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const handleUnauthorized = () => {
+      setMode("login");
+      setPassword("");
+      setError("Сессия завершилась или была отозвана. Войдите снова.");
+    };
+    window.addEventListener("nexus:unauthorized", handleUnauthorized);
+    getAuthStatus()
+      .then((status) => {
+        if (!active) return;
+        setMode(status.authenticated ? "authenticated" : status.setupRequired ? "setup" : "login");
+      })
+      .catch(() => {
+        if (active) setMode("offline");
+      });
+    return () => {
+      active = false;
+      window.removeEventListener("nexus:unauthorized", handleUnauthorized);
+    };
+  }, []);
+
+  async function refreshStatus() {
+    setMode("checking");
+    setError("");
+    try {
+      const status = await getAuthStatus();
+      setMode(status.authenticated ? "authenticated" : status.setupRequired ? "setup" : "login");
+    } catch {
+      setMode("offline");
+    }
+  }
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    if (mode === "setup" && password !== confirmation) {
+      setError("Пароли не совпадают.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (mode === "setup") await setupOwnerApi(username, password);
+      else await loginApi(username, password);
+      setPassword("");
+      setConfirmation("");
+      setMode("authenticated");
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : "Не удалось выполнить вход.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (mode === "authenticated") {
+    return <Workspace onBack={onBack} onLogout={() => { setMode("login"); setError("Вы вышли из аккаунта."); }} />;
+  }
+
+  return (
+    <main className="auth-screen">
+      <section className="auth-card" aria-labelledby="auth-title">
+        <div className="auth-brand"><Brand /></div>
+        <div className="auth-eyebrow"><LockKeyhole size={13} /> ЗАЩИЩЁННОЕ РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        {mode === "checking" ? (
+          <div className="auth-state"><span className="auth-spinner" /><h1 id="auth-title">Проверяем доступ…</h1><p>Подключаем защищённую сессию NEXUS.</p></div>
+        ) : mode === "offline" ? (
+          <div className="auth-state"><h1 id="auth-title">Backend недоступен</h1><p>Не удалось проверить учётную запись. Демо-режим без серверной авторизации отключён, чтобы не сохранять рабочие данные без защиты.</p><button className="button button-primary auth-submit" onClick={() => void refreshStatus()}>Повторить подключение</button></div>
+        ) : (
+          <>
+            <h1 id="auth-title">{mode === "setup" ? "Создайте аккаунт владельца" : "С возвращением"}</h1>
+            <p className="auth-description">{mode === "setup" ? "Первый запуск: создайте единственную локальную учётную запись. Пароль хранится только в виде солёного scrypt-хеша." : "Введите данные владельца, чтобы открыть своё рабочее пространство."}</p>
+            <form className="auth-form" onSubmit={submitAuth}>
+              <label htmlFor="nexus-username">Имя пользователя</label>
+              <input id="nexus-username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={32} required />
+              <label htmlFor="nexus-password">Пароль</label>
+              <input id="nexus-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "setup" ? "new-password" : "current-password"} minLength={mode === "setup" ? 14 : 1} maxLength={128} required />
+              {mode === "setup" && <>
+                <label htmlFor="nexus-password-confirm">Повторите пароль</label>
+                <input id="nexus-password-confirm" type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="new-password" minLength={14} maxLength={128} required />
+                <small className="auth-hint">Используйте уникальную парольную фразу длиной не менее 14 символов.</small>
+              </>}
+              {error && <div className="auth-error" role="alert">{error}</div>}
+              <button className="button button-primary auth-submit" type="submit" disabled={busy || !username.trim() || !password}>{busy ? "Проверяем…" : mode === "setup" ? "Создать защищённый аккаунт" : "Войти в NEXUS"} <ArrowRight size={16} /></button>
+            </form>
+          </>
+        )}
+        <button className="auth-back" onClick={onBack}>Вернуться на главную</button>
+        <div className="auth-footnote"><ShieldCheck size={14} /> Cookie HttpOnly · SameSite Strict · сессия с тайм-аутом</div>
+      </section>
+    </main>
+  );
+}
+
 export default function App() {
   const [view, setView] = useState<View>("home");
-  return view === "home" ? <Home onOpen={() => setView("workspace")} /> : <Workspace onBack={() => setView("home")} />;
+  return view === "home" ? <Home onOpen={() => setView("workspace")} /> : <AuthGate onBack={() => setView("home")} />;
 }

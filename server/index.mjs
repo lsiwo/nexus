@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { createTask, transitionTask, TaskEngineError, TASK_STATUSES } from "./task-engine.mjs";
 import { getSnapshot, initializeStore, storageInfo, transact } from "./store.mjs";
 import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./security.mjs";
+import { AuthError, AuthService } from "./auth.mjs";
+import path from "node:path";
 
 const port = Number(process.env.API_PORT ?? "8787");
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
@@ -10,7 +12,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
 }
 
 if (process.env.NODE_ENV === "production") {
-  throw new Error("NEXUS Core 0.3 не имеет аутентификации: запуск API в production заблокирован.");
+  throw new Error("Публичный production-запуск NEXUS заблокирован до PostgreSQL, multi-tenant изоляции, TLS edge и независимого security review.");
 }
 
 const maxBodyBytes = 32 * 1024;
@@ -20,6 +22,21 @@ const rateLimiter = new RateLimiter({
   readLimit: 120,
   writeLimit: 20,
   maxClients: 1024,
+});
+const loginLimiter = new RateLimiter({
+  windowMs: 15 * 60_000,
+  readLimit: 30,
+  writeLimit: 5,
+  maxClients: 1024,
+});
+const setupLimiter = new RateLimiter({
+  windowMs: 60 * 60_000,
+  readLimit: 10,
+  writeLimit: 3,
+  maxClients: 1024,
+});
+const auth = new AuthService({
+  file: path.join(path.dirname(storageInfo.file), "nexus-auth.json"),
 });
 
 function sendJson(response, statusCode, payload, extraHeaders = {}) {
@@ -94,14 +111,68 @@ async function handleRequest(request, response) {
     sendJson(response, 200, {
       status: "ok",
       service: "nexus-core-api",
-      version: "0.3.0",
+      version: "0.4.0",
       storage: storageInfo.type,
       networkScope: "loopback-only",
-      authentication: "not-enabled",
+      authentication: "single-owner-session-cookie",
       aiExecution: "not-connected",
     });
     return;
   }
+
+  if (request.method === "GET" && url.pathname === "/api/auth/status") {
+    sendJson(response, 200, auth.getStatus(request));
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/setup") {
+    const limit = setupLimiter.consume(request.socket.remoteAddress || "unknown", request.method);
+    if (!limit.allowed) {
+      sendJson(response, 429, { error: { code: "setup_rate_limited", message: "Слишком много попыток первичной настройки." } }, { "Retry-After": String(limit.retryAfterSeconds) });
+      return;
+    }
+    const body = await readJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => !["username", "password"].includes(key))) {
+      throw new TaskEngineError("Ожидались только поля username и password.", 422, "invalid_auth_payload");
+    }
+    const user = await auth.setupOwner(body.username, body.password);
+    const session = auth.createSession();
+    sendJson(response, 201, { user }, { "Set-Cookie": auth.cookie(session.token) });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/login") {
+    const limit = loginLimiter.consume(request.socket.remoteAddress || "unknown", request.method);
+    if (!limit.allowed) {
+      sendJson(response, 429, { error: { code: "login_rate_limited", message: "Слишком много попыток входа. Попробуйте позже." } }, { "Retry-After": String(limit.retryAfterSeconds) });
+      return;
+    }
+    const body = await readJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => !["username", "password"].includes(key))) {
+      throw new TaskEngineError("Ожидались только поля username и password.", 422, "invalid_auth_payload");
+    }
+    const user = await auth.verifyCredentials(body.username, body.password);
+    if (!user) throw new AuthError("Неверное имя пользователя или пароль.", 401, "invalid_credentials");
+    const session = auth.createSession();
+    sendJson(response, 200, { user }, { "Set-Cookie": auth.cookie(session.token) });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/logout") {
+    auth.destroySession(request);
+    sendJson(response, 200, { ok: true }, { "Set-Cookie": auth.clearCookie() });
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/auth/me") {
+    const user = auth.getSession(request);
+    if (!user) throw new AuthError("Требуется войти в NEXUS.", 401, "authentication_required");
+    sendJson(response, 200, { user });
+    return;
+  }
+
+  const user = auth.getSession(request);
+  if (!user) throw new AuthError("Требуется войти в NEXUS.", 401, "authentication_required");
 
   if (request.method === "GET" && url.pathname === "/api/projects") {
     const snapshot = getSnapshot();
@@ -208,6 +279,7 @@ async function handleRequest(request, response) {
 }
 
 await initializeStore();
+await auth.initialize();
 
 const server = createServer({ maxHeaderSize: 8 * 1024 }, async (request, response) => {
   request.requestId = randomUUID();

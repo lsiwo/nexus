@@ -2,9 +2,11 @@
 
 ## Scope and current status
 
-NEXUS Core 0.3 is a local development prototype, not a public SaaS release. The API binds to `127.0.0.1` and has no user authentication, tenant isolation, production secrets management, or public deployment controls.
+NEXUS Core 0.4 is a local single-owner development prototype, not a public SaaS release. The API binds to `127.0.0.1`, has first-run owner setup, salted scrypt password hashing, server-side session validation, HttpOnly/SameSite=Strict cookies, Origin checks for state-changing requests, and login/setup rate limits.
 
-**Do not expose port 8787 or the Vite development server to the public internet.** The current loopback restrictions are defense-in-depth for local development, not a substitute for authentication and authorization.
+The current account model supports exactly one local owner. It does not provide multi-tenant isolation, PostgreSQL, external identity providers, production TLS, production secrets management, or public deployment controls. The API refuses to start with `NODE_ENV=production` until the production release gates are implemented.
+
+**Do not expose port 8787 or the Vite development server to the public internet.** Loopback restrictions and local authentication are defense-in-depth for development, not a substitute for a production security architecture. They do not protect against malware or a compromised process already running as the local user.
 
 ## Reporting a vulnerability
 
@@ -16,8 +18,12 @@ Include the affected commit, impact, reproduction conditions, and a proposed mit
 
 ## Security checks
 
-The repository uses automated tests, dependency auditing, CodeQL analysis, and secret scanning in GitHub Actions. A passing pipeline is evidence that those checks passed; it is not proof that the application is free of vulnerabilities.
+The repository uses automated tests, dependency auditing, CodeQL analysis, and secret scanning in GitHub Actions. A passing pipeline is evidence that those checks passed; it is not proof that the application is free of vulnerabilities. The API test suite covers first-owner setup, password verification, unauthorized API access, login failure, one-time setup, session expiry, logout revocation, CSRF Origin checks, and the existing request validation controls.
+
+## Local account recovery
+
+There is intentionally no unauthenticated password-reset endpoint. Keep the owner password in a password manager. If local recovery is unavoidable, stop the API, back up the complete data directory, and use a reviewed offline recovery procedure. Never expose the auth file or its hash to a browser or AI agent.
 
 ## Release policy
 
-A public release must not proceed until authentication, authorization, tenant isolation, secrets management, database security, backup/restore, monitoring, abuse controls, and an independent security review are implemented and tested.
+A public release must not proceed until multi-tenant identity and authorization, tenant isolation, secrets management, database security, TLS, backup/restore, monitoring, abuse controls, AI tool sandboxing, and an independent security review are implemented and tested.
