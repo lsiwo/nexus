@@ -111,7 +111,7 @@ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN
   NULL;
 END
-$;
+$$;
 
 SELECT set_config('nexus.user_id', '33333333-3333-4333-8333-333333333333', true);
 SELECT set_config('nexus.workspace_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
