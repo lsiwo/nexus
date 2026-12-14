@@ -21,12 +21,12 @@ Copy .env.example to .env and set:
 
 ~~~dotenv
 NEXUS_LLM_BASE_URL=http://127.0.0.1:11434/v1
-NEXUS_LLM_MODEL=your-installed-model-name
+NEXUS_LLM_MODEL=qwen3.5:4b
 NEXUS_LLM_API_KEY=
 NEXUS_LLM_TIMEOUT_MS=30000
 ~~~
 
-For cloud services, use the provider's HTTPS OpenAI-compatible base URL and put its key in NEXUS_LLM_API_KEY. Do not commit .env, share it, or paste the key into a browser field. The repository ignores .env files.
+For a local first run, install Ollama and run ollama pull qwen3.5:4b. The official Ollama library lists this multimodal 4B model at approximately 3.3–4.0 GB. For cloud services, use the provider's HTTPS OpenAI-compatible base URL and put its key in NEXUS_LLM_API_KEY. Do not commit .env, share it, or paste the key into a browser field. The repository ignores .env files.
 
 ## API
 

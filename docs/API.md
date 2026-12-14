@@ -107,7 +107,7 @@ AI tool execution не подключён. Не подключайте к это
 
 Task Architect использует OpenAI-compatible Chat Completions API. По умолчанию адрес провайдера — локальный Ollama http://127.0.0.1:11434/v1. Для локального провайдера API-ключ не требуется. Для облачного провайдера обязателен HTTPS и серверный NEXUS_LLM_API_KEY; адреса localhost, приватные/служебные IP и локальные домены запрещены для облачной конфигурации. HTTP redirects отключены.
 
-Создайте локальный файл .env на основе .env.example:
+Создайте локальный файл .env на основе .env.example. Рекомендуемая стартовая конфигурация — Ollama с моделью qwen3.5:4b:
 
 - NEXUS_LLM_BASE_URL — базовый URL OpenAI-compatible API, без /chat/completions.
 - NEXUS_LLM_MODEL — точное имя установленной модели.
