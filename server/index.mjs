@@ -257,6 +257,7 @@ async function handleRequest(request, response) {
     const body = await readJson(request);
     const task = createTask(body);
     task.ownerId = user.id;
+    if (task.briefVersions?.[0]) task.briefVersions[0].createdBy = user.id;
     const saved = await transactForOwner(user.id, (draft) => {
       const projectExists = draft.projects.some((project) => project.id === task.projectId && project.ownerId === user.id);
       if (!projectExists) {
@@ -276,6 +277,35 @@ async function handleRequest(request, response) {
       return task;
     });
     sendJson(response, 201, { task: saved });
+    return;
+  }
+
+  const taskBriefMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/brief$/u);
+  if (request.method === "PATCH" && taskBriefMatch) {
+    const taskId = invalidTaskId(taskBriefMatch[1]);
+    const body = await readJson(request);
+    const updated = await transactForOwner(user.id, (draft) => {
+      const index = draft.tasks.findIndex((task) => task.id === taskId && task.ownerId === user.id);
+      if (index < 0) {
+        throw new TaskEngineError("Задача не найдена.", 404, "task_not_found");
+      }
+
+      const task = reviseTaskBrief(draft.tasks[index], body, user.id);
+      draft.tasks[index] = task;
+      draft.events.unshift({
+        id: randomUUID(),
+        ownerId: user.id,
+        type: "task.brief_updated",
+        taskId: task.id,
+        title: task.title,
+        briefVersion: task.briefVersions[task.briefVersions.length - 1].version,
+        createdAt: task.updatedAt,
+      });
+      draft.events = draft.events.slice(0, 500);
+      return task;
+    });
+
+    sendJson(response, 200, { task: updated });
     return;
   }
 

@@ -217,9 +217,9 @@ export async function bindStoreOwner(ownerId) {
   if (!state) throw new Error("Хранилище ещё не инициализировано.");
 
   const collections = ["projects", "tasks", "events"];
-  const alreadyBound = state.ownerId === ownerId && collections.every((name) =>
-    state[name].every((record) => record.ownerId === ownerId)
-  );
+  const alreadyBound = state.ownerId === ownerId &&
+    collections.every((name) => state[name].every((record) => record.ownerId === ownerId)) &&
+    state.tasks.every((task) => !task.briefVersions?.length || task.briefVersions[0].createdBy === ownerId);
   if (alreadyBound) return { ownerId, changed: false };
 
   return transact((draft) => {
@@ -228,6 +228,9 @@ export async function bindStoreOwner(ownerId) {
       for (const record of draft[name]) {
         if (record.ownerId && record.ownerId !== ownerId) throw new StoreOwnershipError();
         record.ownerId = ownerId;
+        if (name === "tasks" && record.briefVersions?.length && record.briefVersions[0].createdBy === null) {
+          record.briefVersions[0].createdBy = ownerId;
+        }
       }
     }
     draft.ownerId = ownerId;

@@ -490,3 +490,27 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 3px sol
 .auth-spinner { width: 25px; height: 25px; display: inline-block; border: 2px solid #e8e5fb; border-top-color: #786ce0; border-radius: 50%; animation: nexus-auth-spin .8s linear infinite; }
 @keyframes nexus-auth-spin { to { transform: rotate(360deg); } }
 @media (max-width: 520px) { .auth-card { padding: 26px 21px; border-radius: 17px; } }
+
+
+.task-brief-section { margin: 0 0 14px; padding: 0 0 13px; border-bottom: 1px solid #e9e7f5; }
+.task-brief-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.task-brief-heading > div { display: flex; flex-direction: column; gap: 3px; }
+.task-brief-heading b { color: #454b5a; font-size: 9px; }
+.task-brief-heading small, .brief-version-history small { color: #9995b5; font-size: 7px; }
+.brief-edit-button { border: 1px solid #dedaf9; border-radius: 7px; padding: 6px 10px; color: #7062cf; background: #f7f6ff; font-size: 8px; font-weight: 700; cursor: pointer; }
+.task-brief-content { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.task-brief-content > b { margin-top: 6px; color: #73788a; font-size: 8px; }
+.task-brief-content p { margin: 0; color: #565d6d; font-size: 8px; line-height: 1.6; white-space: pre-wrap; }
+.task-brief-content ul { margin: 0; padding-left: 16px; color: #565d6d; font-size: 8px; line-height: 1.7; }
+.brief-version-history { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
+.brief-version-history span { padding: 3px 6px; border-radius: 5px; color: #77718f; background: #f0eff9; font-size: 7px; }
+.brief-editor { display: grid; gap: 7px; margin: 0 0 14px; padding: 12px; border: 1px solid #e3e0f8; border-radius: 8px; background: #fff; }
+.brief-editor label { color: #74798a; font-size: 8px; font-weight: 700; }
+.brief-editor input, .brief-editor textarea { width: 100%; min-width: 0; border: 1px solid #e7e8ef; border-radius: 6px; padding: 8px 9px; color: #444b5a; background: #fdfdff; font: inherit; font-size: 8px; line-height: 1.6; outline: none; }
+.brief-editor input:focus, .brief-editor textarea:focus { border-color: #9b91e8; box-shadow: 0 0 0 2px rgba(126,111,218,.1); }
+.brief-editor textarea { resize: vertical; }
+.brief-editor-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.brief-cancel-button, .brief-save-button { border: 0; border-radius: 6px; padding: 7px 11px; font-size: 8px; font-weight: 700; cursor: pointer; }
+.brief-cancel-button { color: #74798a; background: #f0f1f5; }
+.brief-save-button { color: #fff; background: #7163d5; }
+.brief-cancel-button:disabled, .brief-save-button:disabled { opacity: .55; cursor: wait; }

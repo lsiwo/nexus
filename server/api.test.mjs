@@ -236,6 +236,35 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const created = (await createResponse.json()).task;
     assert.equal(created.status, "queued");
     assert.equal(created.plan.length, 3);
+    assert.equal(created.briefVersions[0].version, 1);
+    assert.equal(created.briefVersions[0].createdBy, ownerId);
+
+    const briefRevision = await fetch(baseUrl + "/api/tasks/" + created.id + "/brief", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
+      body: JSON.stringify({
+        expectedVersion: 1,
+        goal: "Создать проверенный интеграционный тест",
+        context: "Проверить полный цикл работы API и хранение данных.",
+        constraints: ["Не использовать внешние сервисы."],
+        acceptanceCriteria: ["Тесты проходят в CI.", "Данные привязаны к владельцу."],
+      }),
+    });
+    assert.equal(briefRevision.status, 200);
+    const revised = (await briefRevision.json()).task;
+    assert.equal(revised.briefVersions.length, 2);
+    assert.equal(revised.briefVersions[0].goal, created.title);
+    assert.equal(revised.briefVersions[1].version, 2);
+    assert.equal(revised.briefVersions[1].createdBy, ownerId);
+    assert.equal(revised.brief.acceptanceCriteria.length, 2);
+
+    const staleBriefRevision = await fetch(baseUrl + "/api/tasks/" + created.id + "/brief", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
+      body: JSON.stringify({ expectedVersion: 1, context: "Устаревшая редакция." }),
+    });
+    assert.equal(staleBriefRevision.status, 409);
+    assert.equal((await staleBriefRevision.json()).error.code, "brief_version_conflict");
 
     const startedResponse = await fetch(baseUrl + "/api/tasks/" + created.id + "/status", {
       method: "PATCH",
@@ -280,6 +309,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const eventsResponse = await fetch(baseUrl + "/api/events", { headers: { Cookie: sessionCookie } });
     const events = (await eventsResponse.json()).events;
     assert.equal(events.some((event) => event.taskId === created.id && event.type === "task.created"), true);
+    assert.equal(events.some((event) => event.taskId === created.id && event.type === "task.brief_updated" && event.briefVersion === 2), true);
 
     const persisted = JSON.parse(await readFile(path.join(dataDirectory, "nexus-store.json"), "utf8"));
     assert.equal(persisted.schemaVersion, 2);
@@ -287,7 +317,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     assert.equal(persisted.projects.every((project) => project.ownerId === ownerId), true);
     assert.equal(persisted.tasks.every((task) => task.ownerId === ownerId), true);
     assert.equal(persisted.events.every((event) => event.ownerId === ownerId), true);
-    assert.equal(persisted.tasks.some((task) => task.id === created.id && task.status === "completed" && task.ownerId === ownerId), true);
+    assert.equal(persisted.tasks.some((task) => task.id === created.id && task.status === "completed" && task.ownerId === ownerId && task.briefVersions.length === 2), true);
     const dataFileStat = await stat(path.join(dataDirectory, "nexus-store.json"));
     const directoryStat = await stat(dataDirectory);
     assert.equal(dataFileStat.mode & 0o777, 0o600);

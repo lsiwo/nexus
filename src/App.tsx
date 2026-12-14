@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { createTask as createTaskApi, getApiHealth, getAuthStatus, listEvents, listProjects, listTasks, login as loginApi, logout as logoutApi, setupOwner as setupOwnerApi, updateTaskStatus, type ApiEvent, type ApiProject, type ApiTask, type ApiTaskStatus } from "./lib/api";
+import { createTask as createTaskApi, getApiHealth, getAuthStatus, listEvents, listProjects, listTasks, login as loginApi, logout as logoutApi, setupOwner as setupOwnerApi, updateTaskBrief, updateTaskStatus, type ApiBriefVersion, type ApiEvent, type ApiProject, type ApiTask, type ApiTaskBrief, type ApiTaskStatus } from "./lib/api";
 import {
   Activity,
   ArrowDownRight,
@@ -54,6 +54,8 @@ type Task = {
   apiStatus?: ApiTaskStatus;
   projectId?: string;
   plan?: ApiTask["plan"];
+  brief?: ApiTaskBrief;
+  briefVersions?: ApiBriefVersion[];
 };
 
 function mapApiTask(task: ApiTask): Task {
@@ -72,6 +74,13 @@ function mapApiTask(task: ApiTask): Task {
     category: task.category,
     time: new Date(task.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
     plan: task.plan,
+    brief: task.brief,
+    briefVersions: task.briefVersions || [{
+      version: 1,
+      ...task.brief,
+      createdAt: task.createdAt,
+      createdBy: null,
+    }],
   };
 }
 
@@ -80,6 +89,7 @@ function describeEvent(event: ApiEvent): string {
   if (event.type === "task.started") return "Задача переведена в работу";
   if (event.type === "task.completed") return "Задача отмечена выполненной";
   if (event.type === "task.status_changed") return "Статус изменён: " + (event.from || "—") + " → " + (event.to || "—");
+  if (event.type === "task.brief_updated") return "Бриф обновлён · версия " + (event.briefVersion || "новая");
   return "Событие рабочего пространства";
 }
 
@@ -216,6 +226,9 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
   const [apiState, setApiState] = useState<"checking" | "online" | "offline">("checking");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [editingBriefId, setEditingBriefId] = useState<string | null>(null);
+  const [briefDraft, setBriefDraft] = useState({ goal: "", context: "", constraints: "", acceptanceCriteria: "" });
+  const [isSavingBrief, setIsSavingBrief] = useState(false);
   const [filter, setFilter] = useState<"Все" | TaskStatus>("Все");
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
@@ -258,6 +271,45 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
       setEvents(await listEvents());
     } catch {
       // Keep the last successfully loaded event history.
+    }
+  }
+
+  function beginBriefEdit(task: Task) {
+    if (apiState !== "online" || !task.brief || task.id.startsWith("local-")) {
+      setNotice("Редактирование брифа доступно после подключения серверного API.");
+      return;
+    }
+    setBriefDraft({
+      goal: task.brief.goal,
+      context: task.brief.context,
+      constraints: task.brief.constraints.join("\n"),
+      acceptanceCriteria: task.brief.acceptanceCriteria.join("\n"),
+    });
+    setEditingBriefId(task.id);
+  }
+
+  async function saveBrief(event: FormEvent<HTMLFormElement>, task: Task) {
+    event.preventDefault();
+    if (isSavingBrief || !task.brief) return;
+    const splitLines = (value: string) => value.split(/\r?\n/u).map((item) => item.trim()).filter(Boolean);
+    setIsSavingBrief(true);
+    try {
+      const expectedVersion = task.briefVersions?.[task.briefVersions.length - 1]?.version || 1;
+      const updated = await updateTaskBrief(task.id, {
+        expectedVersion,
+        goal: briefDraft.goal,
+        context: briefDraft.context,
+        constraints: splitLines(briefDraft.constraints),
+        acceptanceCriteria: splitLines(briefDraft.acceptanceCriteria),
+      });
+      setTasks((current) => current.map((item) => item.id === task.id ? mapApiTask(updated) : item));
+      setEditingBriefId(null);
+      setNotice("Бриф сохранён. Создана версия " + updated.briefVersions?.[updated.briefVersions.length - 1]?.version + ".");
+      await refreshEvents();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось сохранить новую версию брифа.");
+    } finally {
+      setIsSavingBrief(false);
     }
   }
 
@@ -398,6 +450,38 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
                     </article>
                     {expandedTaskId === task.id && (
                       <div className="task-plan-panel">
+                        {task.brief && <section className="task-brief-section">
+                          <div className="task-brief-heading">
+                            <div><b>Бриф · версия {task.briefVersions?.[task.briefVersions.length - 1]?.version || 1}</b><small>Цель, контекст и критерии приёмки</small></div>
+                            {apiState === "online" && !task.id.startsWith("local-") && <button type="button" className="brief-edit-button" onClick={() => beginBriefEdit(task)}>Редактировать</button>}
+                          </div>
+                          <div className="task-brief-content">
+                            <b>Цель</b><p>{task.brief.goal}</p>
+                            <b>Контекст</b><p>{task.brief.context || "Не указан"}</p>
+                            <b>Ограничения</b>
+                            {task.brief.constraints.length ? <ul>{task.brief.constraints.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>Не указаны</p>}
+                            <b>Критерии приёмки</b>
+                            <ul>{task.brief.acceptanceCriteria.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                          </div>
+                          {task.briefVersions && task.briefVersions.length > 1 && <div className="brief-version-history">
+                            <small>История версий</small>
+                            {task.briefVersions.map((version) => <span key={version.version}>v{version.version} · {new Date(version.createdAt).toLocaleDateString("ru-RU")}</span>)}
+                          </div>}
+                        </section>}
+                        {editingBriefId === task.id && <form className="brief-editor" onSubmit={(event) => void saveBrief(event, task)}>
+                          <label>Цель</label>
+                          <input value={briefDraft.goal} onChange={(event) => setBriefDraft((current) => ({ ...current, goal: event.target.value }))} maxLength={180} required />
+                          <label>Контекст</label>
+                          <textarea rows={3} value={briefDraft.context} onChange={(event) => setBriefDraft((current) => ({ ...current, context: event.target.value }))} maxLength={5000} />
+                          <label>Ограничения · каждый пункт с новой строки</label>
+                          <textarea rows={2} value={briefDraft.constraints} onChange={(event) => setBriefDraft((current) => ({ ...current, constraints: event.target.value }))} />
+                          <label>Критерии приёмки · каждый пункт с новой строки</label>
+                          <textarea rows={3} value={briefDraft.acceptanceCriteria} onChange={(event) => setBriefDraft((current) => ({ ...current, acceptanceCriteria: event.target.value }))} required />
+                          <div className="brief-editor-actions">
+                            <button type="button" className="brief-cancel-button" onClick={() => setEditingBriefId(null)} disabled={isSavingBrief}>Отмена</button>
+                            <button type="submit" className="brief-save-button" disabled={isSavingBrief}>{isSavingBrief ? "Сохраняем…" : "Сохранить версию"}</button>
+                          </div>
+                        </form>}
                         <div className="task-plan-heading"><b>Стартовый план</b><small>Сформирован Task Engine · без ИИ-исполнения</small></div>
                         {task.plan ? task.plan.map((step) => (
                           <div className="task-plan-step" key={step.id}>

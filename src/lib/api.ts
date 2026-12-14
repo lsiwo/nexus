@@ -48,6 +48,23 @@ export type ApiPlanStep = {
   order: number;
 };
 
+export type ApiBriefVersion = {
+  version: number;
+  goal: string;
+  context: string;
+  constraints: string[];
+  acceptanceCriteria: string[];
+  createdAt: string;
+  createdBy: string | null;
+};
+
+export type ApiTaskBrief = {
+  goal: string;
+  context: string;
+  constraints: string[];
+  acceptanceCriteria: string[];
+};
+
 export type ApiTask = {
   id: string;
   projectId: string;
@@ -56,12 +73,8 @@ export type ApiTask = {
   detail: string;
   category: string;
   status: ApiTaskStatus;
-  brief: {
-    goal: string;
-    context: string;
-    constraints: string[];
-    acceptanceCriteria: string[];
-  };
+  brief: ApiTaskBrief;
+  briefVersions?: ApiBriefVersion[];
   plan: ApiPlanStep[];
   createdAt: string;
   updatedAt: string;
@@ -110,6 +123,23 @@ export async function createTask(title: string): Promise<ApiTask> {
   const result = await request<{ task: ApiTask }>("/api/tasks", {
     method: "POST",
     body: JSON.stringify({ title }),
+  });
+  return result.task;
+}
+
+export async function updateTaskBrief(
+  id: string,
+  input: {
+    expectedVersion: number;
+    goal: string;
+    context: string;
+    constraints: string[];
+    acceptanceCriteria: string[];
+  },
+): Promise<ApiTask> {
+  const result = await request<{ task: ApiTask }>("/api/tasks/" + encodeURIComponent(id) + "/brief", {
+    method: "PATCH",
+    body: JSON.stringify(input),
   });
   return result.task;
 }

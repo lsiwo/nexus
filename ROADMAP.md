@@ -35,7 +35,7 @@
 - [x] Хеширование пароля scrypt, HttpOnly/SameSite cookie, idle/absolute session expiry и logout revocation.
 - [x] CSRF Origin requirement, login/setup rate limits и блокировка доступа к API без сессии.
 - [ ] Multi-tenant изоляция пользователей и рабочих пространств, роли и object-level authorization.
-- [ ] Версионирование brief и критериев приёмки.
+- [x] Версионирование brief и критериев приёмки с optimistic concurrency через `expectedVersion`.
 - [ ] Планировщик зависимостей и фоновые исполнители.
 - [ ] Система подтверждений для рискованных действий.
 - [x] Локальный журнал security/auth событий с хеш-цепочкой, фильтрацией и JSON-экспортом.

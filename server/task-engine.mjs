@@ -12,7 +12,14 @@ const ALLOWED_TRANSITIONS = Object.freeze({
   completed: ["queued"],
 });
 
-const ALLOWED_TASK_INPUT_KEYS = new Set(["title", "description", "projectId"]);
+const ALLOWED_TASK_INPUT_KEYS = new Set(["title", "description", "projectId", "constraints", "acceptanceCriteria"]);
+const ALLOWED_BRIEF_INPUT_KEYS = new Set(["expectedVersion", "goal", "context", "constraints", "acceptanceCriteria"]);
+const DEFAULT_ACCEPTANCE_CRITERIA = Object.freeze([
+  "Результат соответствует сформулированной цели.",
+  "Заявленные файлы и ссылки доступны.",
+  "Непроверенные пункты явно отмечены.",
+]);
+const MAX_BRIEF_VERSIONS = 100;
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const BIDI_OVERRIDE_CHARACTERS = /[\u202a-\u202e\u2066-\u2069]/u;
 
@@ -62,6 +69,44 @@ export function buildTaskPlan() {
   ];
 }
 
+
+function normalizeBriefText(value, field, { min = 0, max = 5000 } = {}) {
+  if (typeof value !== "string") {
+    throw new TaskEngineError("Поле " + field + " должно быть текстом.", 422, "invalid_brief_field");
+  }
+  const normalized = value.trim();
+  if (normalized.length < min || normalized.length > max) {
+    throw new TaskEngineError("Поле " + field + " должно содержать от " + min + " до " + max + " символов.", 422, "invalid_brief_field");
+  }
+  if (CONTROL_CHARACTERS.test(normalized) || BIDI_OVERRIDE_CHARACTERS.test(normalized)) {
+    throw new TaskEngineError("Поле " + field + " содержит недопустимые управляющие символы.", 422, "invalid_brief_text");
+  }
+  return normalized;
+}
+
+function normalizeBriefList(value, field, fallback = [], { minItems = 0, maxItems = 10, maxItemLength = 300 } = {}) {
+  if (value === undefined) value = fallback;
+  if (!Array.isArray(value) || value.length < minItems || value.length > maxItems) {
+    throw new TaskEngineError("Поле " + field + " должно содержать от " + minItems + " до " + maxItems + " пунктов.", 422, "invalid_brief_list");
+  }
+  return value.map((item) => normalizeBriefText(item, field, { min: 3, max: maxItemLength }));
+}
+
+function initialBriefVersion(task) {
+  const brief = task.brief && typeof task.brief === "object" ? task.brief : {};
+  return {
+    version: 1,
+    goal: typeof brief.goal === "string" ? brief.goal : task.title,
+    context: typeof brief.context === "string" ? brief.context : task.description || "",
+    constraints: Array.isArray(brief.constraints) ? brief.constraints : [],
+    acceptanceCriteria: Array.isArray(brief.acceptanceCriteria) && brief.acceptanceCriteria.length
+      ? brief.acceptanceCriteria
+      : [...DEFAULT_ACCEPTANCE_CRITERIA],
+    createdAt: task.createdAt || task.updatedAt || new Date(0).toISOString(),
+    createdBy: null,
+  };
+}
+
 export function createTask(input, now = new Date()) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new TaskEngineError("Ожидался объект с описанием задачи.");
@@ -98,7 +143,15 @@ export function createTask(input, now = new Date()) {
     throw new TaskEngineError("Некорректный идентификатор проекта.", 422, "invalid_project_id");
   }
 
+  const constraints = normalizeBriefList(input.constraints, "constraints", []);
+  const acceptanceCriteria = normalizeBriefList(input.acceptanceCriteria, "acceptanceCriteria", DEFAULT_ACCEPTANCE_CRITERIA, { minItems: 1 });
   const timestamp = now.toISOString();
+  const brief = {
+    goal: title,
+    context: description,
+    constraints,
+    acceptanceCriteria,
+  };
 
   return {
     id: randomUUID(),
@@ -108,20 +161,83 @@ export function createTask(input, now = new Date()) {
     detail: description || "Создана в NEXUS Core · план ожидает выполнения.",
     category: inferCategory(title),
     status: TASK_STATUSES.QUEUED,
-    brief: {
-      goal: title,
-      context: description,
-      constraints: [],
-      acceptanceCriteria: [
-        "Результат соответствует сформулированной цели.",
-        "Заявленные файлы и ссылки доступны.",
-        "Непроверенные пункты явно отмечены.",
-      ],
-    },
+    brief,
+    briefVersions: [{ version: 1, ...brief, createdAt: timestamp, createdBy: null }],
     plan: buildTaskPlan(),
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
+  };
+}
+
+export function reviseTaskBrief(task, input, actorId, now = new Date()) {
+  if (!task || typeof task !== "object") {
+    throw new TaskEngineError("Задача не найдена.", 404, "task_not_found");
+  }
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TaskEngineError("Ожидался объект с новой версией брифа.", 422, "invalid_brief_payload");
+  }
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_BRIEF_INPUT_KEYS.has(key)) {
+      throw new TaskEngineError("Неизвестное поле брифа: " + key + ".", 422, "unknown_brief_field");
+    }
+  }
+  if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) {
+    throw new TaskEngineError("Укажите актуальный номер версии брифа.", 422, "invalid_brief_version");
+  }
+
+  const versions = Array.isArray(task.briefVersions) && task.briefVersions.length
+    ? task.briefVersions
+    : [initialBriefVersion(task)];
+  const currentVersion = versions[versions.length - 1]?.version;
+  if (input.expectedVersion !== currentVersion) {
+    throw new TaskEngineError("Бриф уже изменился. Обновите данные и повторите правку.", 409, "brief_version_conflict");
+  }
+  if (currentVersion >= MAX_BRIEF_VERSIONS) {
+    throw new TaskEngineError("Достигнут лимит версий брифа для этой задачи.", 409, "brief_version_limit");
+  }
+
+  const current = task.brief && typeof task.brief === "object" ? task.brief : initialBriefVersion(task);
+  const goal = normalizeBriefText(input.goal === undefined ? current.goal : input.goal, "goal", { min: 3, max: 180 });
+  const context = normalizeBriefText(input.context === undefined ? current.context || "" : input.context, "context", { min: 0, max: 5000 });
+  const constraints = normalizeBriefList(input.constraints, "constraints", Array.isArray(current.constraints) ? current.constraints : []);
+  const acceptanceCriteria = normalizeBriefList(
+    input.acceptanceCriteria,
+    "acceptanceCriteria",
+    Array.isArray(current.acceptanceCriteria) && current.acceptanceCriteria.length ? current.acceptanceCriteria : DEFAULT_ACCEPTANCE_CRITERIA,
+    { minItems: 1 },
+  );
+
+  if (
+    goal === current.goal &&
+    context === (current.context || "") &&
+    JSON.stringify(constraints) === JSON.stringify(current.constraints || []) &&
+    JSON.stringify(acceptanceCriteria) === JSON.stringify(current.acceptanceCriteria || [])
+  ) {
+    throw new TaskEngineError("Новая версия брифа не содержит изменений.", 422, "brief_unchanged");
+  }
+  if (typeof actorId !== "string" || actorId.length < 1 || actorId.length > 128) {
+    throw new TaskEngineError("Не удалось определить автора изменения.", 403, "brief_actor_required");
+  }
+
+  const timestamp = now.toISOString();
+  const brief = { goal, context, constraints, acceptanceCriteria };
+  const version = {
+    version: currentVersion + 1,
+    ...brief,
+    createdAt: timestamp,
+    createdBy: actorId,
+  };
+
+  return {
+    ...task,
+    title: goal,
+    description: context,
+    detail: context || "Бриф обновлён в NEXUS Core.",
+    category: inferCategory(goal),
+    brief,
+    briefVersions: [...versions, version],
+    updatedAt: timestamp,
   };
 }
 
