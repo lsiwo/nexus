@@ -6,6 +6,8 @@ import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./secur
 import { AuthError, AuthService } from "./auth.mjs";
 import { AuditLog } from "./audit.mjs";
 import { authorizeToolRequest, classifyToolRequest, getAgentExecutionStatus } from "./agent-policy.mjs";
+import { getLlmProviderStatus } from "./llm-provider.mjs";
+import { generateTaskPlan } from "./task-planner.mjs";
 import path from "node:path";
 
 const port = Number(process.env.API_PORT ?? "8787");
@@ -37,6 +39,13 @@ const setupLimiter = new RateLimiter({
   writeLimit: 3,
   maxClients: 1024,
 });
+const agentPlanLimiter = new RateLimiter({
+  windowMs: 60_000,
+  readLimit: 5,
+  writeLimit: 4,
+  maxClients: 256,
+});
+const activeAgentRuns = new Set();
 const auth = new AuthService({
   file: path.join(path.dirname(storageInfo.file), "nexus-auth.json"),
   legacyFile: process.env.NEXUS_DATA_DIR ? null : path.join(process.cwd(), "data", "nexus-auth.json"),
@@ -117,11 +126,11 @@ async function handleRequest(request, response) {
     sendJson(response, 200, {
       status: "ok",
       service: "nexus-core-api",
-      version: "0.4.0",
+      version: "0.5.0",
       storage: storageInfo.type,
       networkScope: "loopback-only",
       authentication: "single-owner-session-cookie",
-      aiExecution: "not-connected",
+      aiExecution: getLlmProviderStatus().ready ? "planning-only" : "not-configured",
     });
     return;
   }
@@ -205,6 +214,86 @@ async function handleRequest(request, response) {
 
   if (request.method === "GET" && url.pathname === "/api/agent/status") {
     sendJson(response, 200, { agent: getAgentExecutionStatus() });
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/agents/status") {
+    const provider = getLlmProviderStatus();
+    sendJson(response, 200, {
+      planner: {
+        id: "task-planner",
+        name: "Task Architect",
+        ready: provider.ready,
+        mode: provider.mode,
+        model: provider.model,
+        reason: provider.reason,
+        toolsEnabled: false,
+      },
+      toolExecution: getAgentExecutionStatus(),
+    });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/agents/plan") {
+    const limit = agentPlanLimiter.consume(user.id, request.method);
+    if (!limit.allowed) {
+      sendJson(response, 429, {
+        error: { code: "agent_rate_limited", message: "Слишком часто запускается ИИ-планировщик. Повторите попытку позже." },
+      }, { "Retry-After": String(limit.retryAfterSeconds) });
+      return;
+    }
+    if (activeAgentRuns.has(user.id)) {
+      throw new TaskEngineError("Предыдущий запуск ИИ-агента ещё выполняется.", 409, "agent_run_in_progress");
+    }
+
+    const body = await readJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1 || !Object.hasOwn(body, "taskId")) {
+      throw new TaskEngineError("Ожидался объект только с полем taskId.", 422, "invalid_agent_payload");
+    }
+    const taskId = invalidTaskId(body.taskId);
+    const snapshot = getOwnerSnapshot(user.id);
+    const task = snapshot.tasks.find((item) => item.id === taskId && item.ownerId === user.id);
+    if (!task) throw new TaskEngineError("Задача не найдена.", 404, "task_not_found");
+    const briefVersion = task.briefVersions?.[task.briefVersions.length - 1]?.version || 1;
+
+    activeAgentRuns.add(user.id);
+    try {
+      const agentPlan = await generateTaskPlan(task);
+      const updated = await transactForOwner(user.id, (draft) => {
+        const index = draft.tasks.findIndex((item) => item.id === taskId && item.ownerId === user.id);
+        if (index < 0) throw new TaskEngineError("Задача не найдена.", 404, "task_not_found");
+        const current = draft.tasks[index];
+        const currentBriefVersion = current.briefVersions?.[current.briefVersions.length - 1]?.version || 1;
+        if (currentBriefVersion !== briefVersion) {
+          throw new TaskEngineError("Бриф изменился во время работы агента. Запустите планирование повторно.", 409, "agent_brief_conflict");
+        }
+
+        current.agentPlan = agentPlan;
+        current.plan = agentPlan.steps.map((step, index) => ({
+          id: step.id,
+          title: step.title,
+          description: step.description,
+          deliverable: step.deliverable,
+          acceptanceCriteria: step.acceptanceCriteria,
+          status: "pending",
+          order: index + 1,
+        }));
+        current.updatedAt = agentPlan.generatedAt;
+        draft.events.unshift({
+          id: randomUUID(),
+          ownerId: user.id,
+          type: "agent.plan.generated",
+          taskId: current.id,
+          title: current.title,
+          createdAt: agentPlan.generatedAt,
+        });
+        draft.events = draft.events.slice(0, 500);
+        return current;
+      });
+      sendJson(response, 200, { task: updated, agentPlan: updated.agentPlan });
+    } finally {
+      activeAgentRuns.delete(user.id);
+    }
     return;
   }
 

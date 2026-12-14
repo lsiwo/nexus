@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { createTask as createTaskApi, getApiHealth, getAuthStatus, listEvents, listProjects, listTasks, login as loginApi, logout as logoutApi, setupOwner as setupOwnerApi, updateTaskBrief, updateTaskStatus, type ApiBriefVersion, type ApiEvent, type ApiProject, type ApiTask, type ApiTaskBrief, type ApiTaskStatus } from "./lib/api";
+import { createTask as createTaskApi, generateAgentPlan, getAgentStatus, getApiHealth, getAuthStatus, listEvents, listProjects, listTasks, login as loginApi, logout as logoutApi, setupOwner as setupOwnerApi, updateTaskBrief, updateTaskStatus, type ApiAgentPlan, type ApiAgentStatus, type ApiBriefVersion, type ApiEvent, type ApiProject, type ApiTask, type ApiTaskBrief, type ApiTaskStatus } from "./lib/api";
 import {
   Activity,
   ArrowDownRight,
@@ -41,7 +41,7 @@ import {
 } from "lucide-react";
 
 type View = "home" | "workspace";
-type Page = "overview" | "projects" | "modules" | "history";
+type Page = "overview" | "projects" | "agents" | "modules" | "history";
 type TaskStatus = "В очереди" | "В работе" | "Готово";
 
 type Task = {
@@ -56,6 +56,7 @@ type Task = {
   plan?: ApiTask["plan"];
   brief?: ApiTaskBrief;
   briefVersions?: ApiBriefVersion[];
+  agentPlan?: ApiAgentPlan;
 };
 
 function mapApiTask(task: ApiTask): Task {
@@ -81,6 +82,7 @@ function mapApiTask(task: ApiTask): Task {
       createdAt: task.createdAt,
       createdBy: null,
     }],
+    agentPlan: task.agentPlan,
   };
 }
 
@@ -90,6 +92,7 @@ function describeEvent(event: ApiEvent): string {
   if (event.type === "task.completed") return "Задача отмечена выполненной";
   if (event.type === "task.status_changed") return "Статус изменён: " + (event.from || "—") + " → " + (event.to || "—");
   if (event.type === "task.brief_updated") return "Бриф обновлён · версия " + (event.briefVersion || "новая");
+  if (event.type === "agent.plan.generated") return "Task Architect сформировал ИИ-план";
   return "Событие рабочего пространства";
 }
 
@@ -103,6 +106,7 @@ const modules = [
 const pageCopy: Record<Page, { title: string; subtitle: string }> = {
   overview: { title: "Рабочее пространство", subtitle: "Всё, что нужно для движения от задачи к результату." },
   projects: { title: "Проекты", subtitle: "Большие цели, разбитые на управляемые рабочие потоки." },
+  agents: { title: "ИИ-агенты", subtitle: "Специализированные помощники, которые превращают задачи в проверяемые планы." },
   modules: { title: "Модули", subtitle: "Специализированные инструменты внутри единой системы." },
   history: { title: "История", subtitle: "Действия, решения и результаты — без потери контекста." },
 };
@@ -232,18 +236,21 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
   const [filter, setFilter] = useState<"Все" | TaskStatus>("Все");
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [notice, setNotice] = useState("");
+  const [agentStatus, setAgentStatus] = useState<ApiAgentStatus | null>(null);
+  const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
 
   const visibleTasks = useMemo(() => filter === "Все" ? tasks : tasks.filter((task) => task.status === filter), [filter, tasks]);
   const completed = tasks.filter((task) => task.status === "Готово").length;
 
   useEffect(() => {
     let active = true;
-    Promise.all([getApiHealth(), listTasks(), listProjects(), listEvents()])
-      .then(([, apiTasks, apiProjects, apiEvents]) => {
+    Promise.all([getApiHealth(), listTasks(), listProjects(), listEvents(), getAgentStatus()])
+      .then(([, apiTasks, apiProjects, apiEvents, apiAgents]) => {
         if (!active) return;
         setTasks(apiTasks.map(mapApiTask));
         setProjects(apiProjects);
         setEvents(apiEvents);
+        setAgentStatus(apiAgents);
         setApiState("online");
       })
       .catch(() => {
@@ -271,6 +278,22 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
       setEvents(await listEvents());
     } catch {
       // Keep the last successfully loaded event history.
+    }
+  }
+
+  async function runPlanner(task: Task) {
+    if (apiState !== "online" || task.id.startsWith("local-") || planningTaskId) return;
+    setPlanningTaskId(task.id);
+    setNotice("");
+    try {
+      const updated = await generateAgentPlan(task.id);
+      setTasks((current) => current.map((item) => item.id === task.id ? mapApiTask(updated) : item));
+      setNotice("Task Architect сформировал план и сохранил его в задаче.");
+      await refreshEvents();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось запустить ИИ-планировщик.");
+    } finally {
+      setPlanningTaskId(null);
     }
   }
 
@@ -378,6 +401,7 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
   const navItems = [
     { id: "overview" as const, label: "Обзор", icon: LayoutDashboard },
     { id: "projects" as const, label: "Проекты", icon: FolderKanban, count: String(projects.length || 2) },
+    { id: "agents" as const, label: "ИИ-агенты", icon: WandSparkles, count: "1" },
     { id: "modules" as const, label: "Модули", icon: Blocks },
     { id: "history" as const, label: "История", icon: Clock3 },
   ];
@@ -482,11 +506,23 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
                             <button type="submit" className="brief-save-button" disabled={isSavingBrief}>{isSavingBrief ? "Сохраняем…" : "Сохранить версию"}</button>
                           </div>
                         </form>}
-                        <div className="task-plan-heading"><b>Стартовый план</b><small>Сформирован Task Engine · без ИИ-исполнения</small></div>
+                        {apiState === "online" && !task.id.startsWith("local-") && <div className="agent-plan-actions">
+                          <div><b>Task Architect</b><small>Анализ брифа и создание подробного плана с помощью ИИ.</small></div>
+                          <button type="button" className="button button-primary" onClick={() => void runPlanner(task)} disabled={planningTaskId !== null || !agentStatus?.planner.ready}>
+                            <WandSparkles size={14} />{planningTaskId === task.id ? "Агент анализирует…" : task.agentPlan ? "Обновить ИИ-план" : "Сформировать ИИ-план"}
+                          </button>
+                        </div>}
+                        {task.agentPlan && <section className="agent-plan-result">
+                          <div className="agent-plan-result-top"><b>Вывод Task Architect</b><span>{task.agentPlan.model} · {new Date(task.agentPlan.generatedAt).toLocaleString("ru-RU")}</span></div>
+                          <p>{task.agentPlan.summary}</p>
+                          {task.agentPlan.risks.length > 0 && <div className="agent-plan-notes"><b>Риски</b><ul>{task.agentPlan.risks.map((risk, index) => <li key={index}>{risk}</li>)}</ul></div>}
+                          {task.agentPlan.questions.length > 0 && <div className="agent-plan-notes"><b>Нужно уточнить</b><ul>{task.agentPlan.questions.map((question, index) => <li key={index}>{question}</li>)}</ul></div>}
+                        </section>}
+                        <div className="task-plan-heading"><b>{task.agentPlan ? "План ИИ-агента" : "Стартовый план"}</b><small>{task.agentPlan ? "Сформирован моделью и сохранён в задаче" : "Базовая структура Task Engine · ожидает ИИ-планирования"}</small></div>
                         {task.plan ? task.plan.map((step) => (
                           <div className="task-plan-step" key={step.id}>
                             <span>{step.order}</span>
-                            <div><b>{step.title}</b><small>{step.description}</small></div>
+                            <div><b>{step.title}</b><small>{step.description}</small>{step.deliverable && <small className="agent-step-deliverable">Результат: {step.deliverable}</small>}{step.acceptanceCriteria && <ul className="agent-step-criteria">{step.acceptanceCriteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>}</div>
                             <em>{step.status === "completed" ? "Готово" : step.status === "in_progress" ? "В работе" : "Ожидает"}</em>
                           </div>
                         )) : <p className="task-plan-empty">Для этой локальной задачи серверный план ещё не создан.</p>}
@@ -523,6 +559,24 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
             </div>}
           </section>}
 
+          {page === "agents" && <section className="content-panel">
+            <div className="panel-title-row"><div><h2>Команда NEXUS</h2><p>Каждый агент имеет узкую специализацию и ограниченные полномочия.</p></div><span className="planned-label">AGENT RUNTIME 0.1</span></div>
+            <div className="agent-catalog-grid">
+              <article className="agent-card agent-card-featured">
+                <div className="agent-card-top"><span className="agent-card-icon"><WandSparkles size={19} /></span><span className={agentStatus?.planner.ready ? "agent-state agent-state-ready" : "agent-state"}>{agentStatus?.planner.ready ? "Готов к работе" : "Требует настройки"}</span></div>
+                <h3>Task Architect</h3><p>Анализирует бриф, разбивает работу на этапы, формирует результаты, критерии приёмки и список рисков.</p>
+                <div className="agent-card-meta"><span>Провайдер</span><b>{agentStatus?.planner.model || "Модель не выбрана"}</b></div>
+                <div className="agent-card-meta"><span>Режим</span><b>{agentStatus?.planner.mode === "local" ? "Локальная модель" : agentStatus?.planner.mode === "cloud" ? "Облачная модель" : "Не настроен"}</b></div>
+                {!agentStatus?.planner.ready && <p className="agent-config-hint">{agentStatus?.planner.reason || "Проверяем настройки модели…"}</p>}
+                <ul><li>Структурированное планирование</li><li>Проверяемые результаты каждого этапа</li><li>Сохранение плана в задаче</li></ul>
+              </article>
+              <article className="agent-card"><div className="agent-card-top"><span className="agent-card-icon agent-card-blue"><Compass size={19} /></span><span className="agent-state">Следующий этап</span></div><h3>Research Agent</h3><p>Исследование рынка, проверка источников и подготовка сравнительных отчётов.</p></article>
+              <article className="agent-card"><div className="agent-card-top"><span className="agent-card-icon agent-card-green"><Workflow size={19} /></span><span className="agent-state">Следующий этап</span></div><h3>Sales & Support Agents</h3><p>Обработка обращений, подготовка ответов и помощь в работе с клиентскими заявками.</p></article>
+              <article className="agent-card"><div className="agent-card-top"><span className="agent-card-icon agent-card-orange"><Blocks size={19} /></span><span className="agent-state">Следующий этап</span></div><h3>Developer Agent</h3><p>Анализ кода, подготовка изменений и тестов в изолированном рабочем окружении.</p></article>
+            </div>
+            <div className="info-callout"><LockKeyhole size={17} /><span><b>Граница безопасности.</b> Сейчас Task Architect только формирует текстовый план. Выполнение команд, доступ к файлам, отправка сообщений и финансовые операции отключены.</span></div>
+          </section>}
+
           {page === "modules" && <section className="content-panel"><div className="panel-title-row"><div><h2>Инструменты NEXUS</h2><p>Модули будут подключаться к единому движку задач.</p></div><span className="planned-label">АРХИТЕКТУРА MVP</span></div><div className="workspace-module-grid">{modules.map((module) => { const Icon = module.icon; return <article className="workspace-module-card" key={module.name}><div className={`module-icon ${module.tint}`}><Icon size={20} /></div><h3>{module.name}</h3><p>{module.detail}</p><span className="module-state"><i />{module.state}</span></article>; })}</div><div className="info-callout"><LockKeyhole size={17} /><span><b>Безопасное подключение.</b> Каждый модуль получит только те права, которые вы ему разрешите. Внешние действия будут требовать подтверждения.</span></div></section>}
 
           {page === "history" && <section className="content-panel">
@@ -543,7 +597,7 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
             </div>}
           </section>}
 
-          <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.4.0</span><span><i /> {apiState === "online" ? "Локальный backend подключён" : apiState === "offline" ? "Работа в локальном режиме" : "Проверяем подключение API"}</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
+          <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.5.0</span><span><i /> {apiState === "online" ? "Локальный backend подключён" : apiState === "offline" ? "Работа в локальном режиме" : "Проверяем подключение API"}</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
         </div>
       </main>
     </div>

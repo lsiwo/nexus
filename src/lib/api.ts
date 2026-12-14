@@ -44,8 +44,44 @@ export type ApiPlanStep = {
   id: string;
   title: string;
   description: string;
+  deliverable?: string;
+  acceptanceCriteria?: string[];
   status: "pending" | "in_progress" | "completed";
   order: number;
+};
+
+export type ApiAgentPlan = {
+  summary: string;
+  steps: Array<{
+    id: string;
+    title: string;
+    description: string;
+    deliverable: string;
+    acceptanceCriteria: string[];
+  }>;
+  risks: string[];
+  questions: string[];
+  generatedAt: string;
+  model: string;
+};
+
+export type ApiAgentStatus = {
+  planner: {
+    id: string;
+    name: string;
+    ready: boolean;
+    mode: "local" | "cloud" | null;
+    model: string | null;
+    reason: string | null;
+    toolsEnabled: false;
+  };
+  toolExecution: {
+    enabled: boolean;
+    executionAvailable: boolean;
+    policy: string;
+    registeredTools: string[];
+    reason: string;
+  };
 };
 
 export type ApiBriefVersion = {
@@ -76,6 +112,7 @@ export type ApiTask = {
   brief: ApiTaskBrief;
   briefVersions?: ApiBriefVersion[];
   plan: ApiPlanStep[];
+  agentPlan?: ApiAgentPlan;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -110,8 +147,20 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
-export async function getApiHealth(): Promise<{ status: string; version: string; storage: string }> {
+export async function getApiHealth(): Promise<{ status: string; version: string; storage: string; aiExecution?: string }> {
   return request("/api/health");
+}
+
+export async function getAgentStatus(): Promise<ApiAgentStatus> {
+  return request("/api/agents/status");
+}
+
+export async function generateAgentPlan(taskId: string): Promise<ApiTask> {
+  const result = await request<{ task: ApiTask }>("/api/agents/plan", {
+    method: "POST",
+    body: JSON.stringify({ taskId }),
+  });
+  return result.task;
 }
 
 export async function listTasks(): Promise<ApiTask[]> {

@@ -1,13 +1,13 @@
 {
   "name": "nexus-workspace",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "node --watch server/index.mjs",
+    "dev:api": "node --env-file-if-exists=.env --watch server/index.mjs",
     "dev:web": "vite",
-    "start:api": "node server/index.mjs",
+    "start:api": "node --env-file-if-exists=.env server/index.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty",
