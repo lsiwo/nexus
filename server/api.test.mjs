@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -48,7 +48,7 @@ async function stopChild(child) {
   await Promise.race([exited, delay(3000)]);
 }
 
-test("HTTP API creates, transitions and persists tasks", async () => {
+test("HTTP API creates, transitions and persists tasks with security controls", async () => {
   const dataDirectory = await mkdtemp(path.join(os.tmpdir(), "nexus-core-api-"));
   const port = await reservePort();
   const baseUrl = "http://127.0.0.1:" + port;
@@ -71,10 +71,67 @@ test("HTTP API creates, transitions and persists tasks", async () => {
     const health = await healthResponse.json();
     assert.equal(health.status, "ok");
     assert.equal(health.authentication, "not-enabled");
+    assert.equal(health.networkScope, "loopback-only");
+    assert.equal(healthResponse.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(healthResponse.headers.get("x-frame-options"), "DENY");
+    assert.equal(healthResponse.headers.get("content-security-policy")?.includes("default-src 'none'"), true);
+
+    const crossOrigin = await fetch(baseUrl + "/api/tasks", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://attacker.example",
+      },
+      body: JSON.stringify({ title: "Запрос с чужого сайта" }),
+    });
+    assert.equal(crossOrigin.status, 403);
+    assert.equal((await crossOrigin.json()).error.code, "origin_not_allowed");
+
+    const crossSite = await fetch(baseUrl + "/api/tasks", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://127.0.0.1:5173",
+        "Sec-Fetch-Site": "cross-site",
+      },
+      body: JSON.stringify({ title: "Запрос из cross-site контекста" }),
+    });
+    assert.equal(crossSite.status, 403);
+
+    const wrongContentType = await fetch(baseUrl + "/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ title: "Неправильный Content-Type" }),
+    });
+    assert.equal(wrongContentType.status, 415);
+
+    const malformedJson = await fetch(baseUrl + "/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{invalid",
+    });
+    assert.equal(malformedJson.status, 400);
+
+    const oversized = await fetch(baseUrl + "/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Большой запрос", description: "x".repeat(40_000) }),
+    });
+    assert.equal(oversized.status, 413);
+
+    const unknownField = await fetch(baseUrl + "/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Попытка передать лишнее", isAdmin: true }),
+    });
+    assert.equal(unknownField.status, 422);
 
     const createResponse = await fetch(baseUrl + "/api/tasks", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://127.0.0.1:5173",
+      },
       body: JSON.stringify({
         title: "Создать интеграционный тест",
         projectId: "project_nexus",
@@ -112,12 +169,29 @@ test("HTTP API creates, transitions and persists tasks", async () => {
     });
     assert.equal(invalidTransition.status, 409);
 
+    const malformedId = await fetch(baseUrl + "/api/tasks/not-a-uuid");
+    assert.equal(malformedId.status, 400);
+
+    const invalidProjectFilter = await fetch(baseUrl + "/api/tasks?projectId=..%2Fother");
+    assert.equal(invalidProjectFilter.status, 400);
+
+    const extraStatusField = await fetch(baseUrl + "/api/tasks/" + created.id + "/status", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "queued", isAdmin: true }),
+    });
+    assert.equal(extraStatusField.status, 422);
+
     const eventsResponse = await fetch(baseUrl + "/api/events");
     const events = (await eventsResponse.json()).events;
     assert.equal(events.some((event) => event.taskId === created.id && event.type === "task.created"), true);
 
     const persisted = JSON.parse(await readFile(path.join(dataDirectory, "nexus-store.json"), "utf8"));
     assert.equal(persisted.tasks.some((task) => task.id === created.id && task.status === "completed"), true);
+    const dataFileStat = await stat(path.join(dataDirectory, "nexus-store.json"));
+    const directoryStat = await stat(dataDirectory);
+    assert.equal(dataFileStat.mode & 0o777, 0o600);
+    assert.equal(directoryStat.mode & 0o777, 0o700);
   } finally {
     await stopChild(child);
     await rm(dataDirectory, { recursive: true, force: true });

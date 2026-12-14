@@ -10,3 +10,11 @@ dist
 data/*.json
 data/*.tmp
 *.log
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials*.json
+secrets/

@@ -12,6 +12,10 @@ const ALLOWED_TRANSITIONS = Object.freeze({
   completed: ["queued"],
 });
 
+const ALLOWED_TASK_INPUT_KEYS = new Set(["title", "description", "projectId"]);
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const BIDI_OVERRIDE_CHARACTERS = /[\u202a-\u202e\u2066-\u2069]/u;
+
 export class TaskEngineError extends Error {
   constructor(message, statusCode = 400, code = "task_engine_error") {
     super(message);
@@ -24,18 +28,10 @@ export class TaskEngineError extends Error {
 function inferCategory(title) {
   const value = title.toLocaleLowerCase("ru-RU");
 
-  if (/(сайт|лендинг|веб|приложен|разработ|код|интерфейс)/u.test(value)) {
-    return "Разработка";
-  }
-  if (/(анализ|исслед|рынок|конкурент|сравн|найди|изучи)/u.test(value)) {
-    return "Исследование";
-  }
-  if (/(документ|отч[её]т|презентац|таблиц|текст|письмо)/u.test(value)) {
-    return "Документы";
-  }
-  if (/(бюджет|тариф|цена|стоим|финанс|выручк)/u.test(value)) {
-    return "Экономика";
-  }
+  if (/(сайт|лендинг|веб|приложен|разработ|код|интерфейс)/u.test(value)) return "Разработка";
+  if (/(анализ|исслед|рынок|конкурент|сравн|найди|изучи)/u.test(value)) return "Исследование";
+  if (/(документ|отч[её]т|презентац|таблиц|текст|письмо)/u.test(value)) return "Документы";
+  if (/(бюджет|тариф|цена|стоим|финанс|выручк)/u.test(value)) return "Экономика";
 
   return "Общая задача";
 }
@@ -71,6 +67,12 @@ export function createTask(input, now = new Date()) {
     throw new TaskEngineError("Ожидался объект с описанием задачи.");
   }
 
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_TASK_INPUT_KEYS.has(key)) {
+      throw new TaskEngineError("Неизвестное поле задачи: " + key + ".", 422, "unknown_task_field");
+    }
+  }
+
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const projectId = typeof input.projectId === "string" && input.projectId.trim()
@@ -85,6 +87,15 @@ export function createTask(input, now = new Date()) {
   }
   if (description.length > 5000) {
     throw new TaskEngineError("Описание задачи не должно превышать 5000 символов.", 422, "description_too_long");
+  }
+  if (CONTROL_CHARACTERS.test(title) || CONTROL_CHARACTERS.test(description)) {
+    throw new TaskEngineError("Текст содержит недопустимые управляющие символы.", 422, "control_character");
+  }
+  if (BIDI_OVERRIDE_CHARACTERS.test(title) || BIDI_OVERRIDE_CHARACTERS.test(description)) {
+    throw new TaskEngineError("Текст содержит управляющие символы направления, которые могут подменять отображение.", 422, "bidi_control_character");
+  }
+  if (projectId.length > 80 || !/^[a-zA-Z0-9_-]+$/u.test(projectId)) {
+    throw new TaskEngineError("Некорректный идентификатор проекта.", 422, "invalid_project_id");
   }
 
   const timestamp = now.toISOString();

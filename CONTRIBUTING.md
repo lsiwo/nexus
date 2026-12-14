@@ -28,3 +28,12 @@ npm run preview
 - Новые модули должны иметь явные входные данные, выходные артефакты и критерии завершения.
 - Внешние действия и расходы должны проходить через явное подтверждение пользователя.
 - Новые функции сопровождаются документацией и тестами там, где это возможно.
+
+
+## Security requirements
+
+- Never commit credentials, API keys, private keys, tokens, local databases, or user data.
+- Treat task content, imported documents, URLs, and tool output as untrusted data.
+- Do not add public endpoints or external network listeners without authentication, authorization, abuse controls, and a threat-model update.
+- New AI tools must follow `docs/security/AI_AGENT_POLICY.md`; no unrestricted shell, filesystem, or network access.
+- Add regression tests for every security fix. Do not mark a security control complete based on documentation alone.

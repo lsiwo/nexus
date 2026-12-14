@@ -2,57 +2,85 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { createTask, transitionTask, TaskEngineError, TASK_STATUSES } from "./task-engine.mjs";
 import { getSnapshot, initializeStore, storageInfo, transact } from "./store.mjs";
+import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./security.mjs";
 
-const port = Number.parseInt(process.env.API_PORT || "8787", 10);
+const port = Number(process.env.API_PORT ?? "8787");
+if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error("API_PORT должен быть целым числом от 1024 до 65535.");
+}
+
 const maxBodyBytes = 32 * 1024;
+const allowedOrigins = getAllowedOrigins();
+const rateLimiter = new RateLimiter({
+  windowMs: 60_000,
+  readLimit: 120,
+  writeLimit: 20,
+  maxClients: 1024,
+});
 
-function sendJson(response, statusCode, payload) {
+function sendJson(response, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   response.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(body),
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Vary": "Origin",
+    "X-Request-Id": response.requestId || randomUUID(),
+    ...extraHeaders,
   });
   response.end(body);
 }
 
-function readJson(request) {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    let size = 0;
+async function readJson(request) {
+  const chunks = [];
+  let size = 0;
+  let tooLarge = false;
 
-    request.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > maxBodyBytes) {
-        reject(new TaskEngineError("Размер запроса превышает 32 КБ.", 413, "payload_too_large"));
-        request.destroy();
-        return;
-      }
-      body += chunk.toString("utf8");
-    });
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBodyBytes) {
+      tooLarge = true;
+      continue;
+    }
+    chunks.push(chunk);
+  }
 
-    request.on("end", () => {
-      if (!body) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(body));
-      } catch {
-        reject(new TaskEngineError("Тело запроса должно содержать корректный JSON.", 400, "invalid_json"));
-      }
-    });
+  if (tooLarge) {
+    throw new TaskEngineError("Размер запроса превышает 32 КБ.", 413, "payload_too_large");
+  }
+  if (size === 0) return {};
 
-    request.on("error", reject);
-  });
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new TaskEngineError("Тело запроса должно содержать корректный JSON.", 400, "invalid_json");
+  }
 }
 
 function notFound(response) {
   sendJson(response, 404, {
     error: { code: "not_found", message: "Маршрут или объект не найден." },
   });
+}
+
+function invalidTaskId(rawId) {
+  let taskId;
+  try {
+    taskId = decodeURIComponent(rawId);
+  } catch {
+    throw new TaskEngineError("Некорректный идентификатор задачи.", 400, "invalid_task_id");
+  }
+
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(taskId)) {
+    throw new TaskEngineError("Некорректный идентификатор задачи.", 400, "invalid_task_id");
+  }
+  return taskId;
 }
 
 async function handleRequest(request, response) {
@@ -62,8 +90,9 @@ async function handleRequest(request, response) {
     sendJson(response, 200, {
       status: "ok",
       service: "nexus-core-api",
-      version: "0.2.0",
+      version: "0.3.0",
       storage: storageInfo.type,
+      networkScope: "loopback-only",
       authentication: "not-enabled",
       aiExecution: "not-connected",
     });
@@ -79,6 +108,9 @@ async function handleRequest(request, response) {
   if (request.method === "GET" && url.pathname === "/api/tasks") {
     const snapshot = getSnapshot();
     const projectId = url.searchParams.get("projectId");
+    if (projectId && !/^[a-zA-Z0-9_-]{1,80}$/u.test(projectId)) {
+      throw new TaskEngineError("Некорректный идентификатор проекта.", 400, "invalid_project_id");
+    }
     const tasks = projectId
       ? snapshot.tasks.filter((task) => task.projectId === projectId)
       : snapshot.tasks;
@@ -118,8 +150,11 @@ async function handleRequest(request, response) {
 
   const taskStatusMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/status$/u);
   if (request.method === "PATCH" && taskStatusMatch) {
-    const taskId = decodeURIComponent(taskStatusMatch[1]);
+    const taskId = invalidTaskId(taskStatusMatch[1]);
     const body = await readJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => key !== "status")) {
+      throw new TaskEngineError("Ожидался объект только с полем status.", 422, "invalid_status_payload");
+    }
     const nextStatus = body.status;
 
     if (!Object.values(TASK_STATUSES).includes(nextStatus)) {
@@ -154,7 +189,7 @@ async function handleRequest(request, response) {
 
   const taskMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)$/u);
   if (request.method === "GET" && taskMatch) {
-    const taskId = decodeURIComponent(taskMatch[1]);
+    const taskId = invalidTaskId(taskMatch[1]);
     const snapshot = getSnapshot();
     const task = snapshot.tasks.find((item) => item.id === taskId);
     if (!task) {
@@ -170,30 +205,85 @@ async function handleRequest(request, response) {
 
 await initializeStore();
 
-const server = createServer(async (request, response) => {
+const server = createServer({ maxHeaderSize: 8 * 1024 }, async (request, response) => {
+  request.requestId = randomUUID();
+  response.requestId = request.requestId;
+
   try {
-    await handleRequest(request, response);
-  } catch (error) {
-    if (response.headersSent || response.destroyed) {
+    // Throttle rejected requests too, including invalid-origin and malformed-host floods.
+    const rate = rateLimiter.consume(request.socket.remoteAddress || "unknown", request.method);
+    if (!rate.allowed) {
+      sendJson(response, 429, {
+        error: {
+          code: "rate_limit_exceeded",
+          message: "Слишком много запросов. Повторите попытку позже.",
+          requestId: request.requestId,
+        },
+      }, { "Retry-After": String(rate.retryAfterSeconds) });
       return;
     }
 
+    const security = validateIncomingRequest(request, { port, allowedOrigins });
+    if (!security.allowed) {
+      console.warn("[NEXUS security] blocked request", {
+        requestId: request.requestId,
+        code: security.code,
+        method: request.method,
+      });
+      sendJson(response, security.statusCode, {
+        error: {
+          code: security.code,
+          message: "Запрос отклонён политикой безопасности NEXUS.",
+          requestId: request.requestId,
+        },
+      });
+      return;
+    }
+
+    if (!["GET", "POST", "PATCH"].includes(request.method)) {
+      sendJson(response, 405, {
+        error: { code: "method_not_allowed", message: "Метод запроса не поддерживается." },
+      }, { Allow: "GET, POST, PATCH" });
+      return;
+    }
+
+    await handleRequest(request, response);
+  } catch (error) {
+    if (response.headersSent || response.destroyed) return;
+
     const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
     if (statusCode >= 500) {
-      console.error("[NEXUS API]", error);
+      console.error("[NEXUS API]", {
+        requestId: request.requestId,
+        name: error.name,
+        message: error.message,
+      });
     }
 
     sendJson(response, statusCode, {
       error: {
         code: error.code || "internal_error",
         message: statusCode >= 500 ? "Внутренняя ошибка NEXUS API." : error.message,
+        requestId: request.requestId,
       },
     });
   }
 });
 
+server.headersTimeout = 10_000;
+server.requestTimeout = 15_000;
+server.keepAliveTimeout = 5_000;
+server.maxRequestsPerSocket = 100;
+server.on("clientError", (_error, socket) => {
+  if (socket.writable) {
+    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  }
+});
+
 server.listen(port, "127.0.0.1", () => {
   console.info("NEXUS Core API запущен: http://127.0.0.1:" + port);
+  console.info("Сетевой режим: loopback-only");
+  console.info("Разрешённые frontend origins: " + [...allowedOrigins].join(", "));
   console.info("Локальное хранилище: " + storageInfo.file);
 });
 

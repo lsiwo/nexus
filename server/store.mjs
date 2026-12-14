@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTask, transitionTask, TASK_STATUSES } from "./task-engine.mjs";
@@ -72,14 +72,26 @@ function createSeedState() {
 }
 
 async function persist() {
-  await mkdir(dataDirectory, { recursive: true });
-  const temporaryFile = dataFile + "." + process.pid + ".tmp";
-  await writeFile(temporaryFile, JSON.stringify(state, null, 2), "utf8");
-  await rename(temporaryFile, dataFile);
+  await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+  const temporaryFile = dataFile + "." + process.pid + "." + randomUUID() + ".tmp";
+  let handle;
+
+  try {
+    handle = await open(temporaryFile, "wx", 0o600);
+    await handle.writeFile(JSON.stringify(state, null, 2), "utf8");
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await rename(temporaryFile, dataFile);
+  } catch (error) {
+    if (handle) await handle.close().catch(() => undefined);
+    await unlink(temporaryFile).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function initializeStore() {
-  await mkdir(dataDirectory, { recursive: true });
+  await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
 
   try {
     const content = await readFile(dataFile, "utf8");

@@ -25,6 +25,35 @@ test("отклоняет пустое и слишком длинное назв�
     () => createTask({ title: "x".repeat(181) }),
     (error) => error instanceof TaskEngineError && error.code === "title_too_long",
   );
+  assert.throws(
+    () => createTask({ title: "Задача" + String.fromCharCode(0) + "admin" }),
+    (error) => error instanceof TaskEngineError && error.code === "control_character",
+  );
+});
+
+test("отклоняет неизвестные поля и некорректный projectId", () => {
+  assert.throws(
+    () => createTask({ title: "Проверить вход", isAdmin: true }),
+    (error) => error instanceof TaskEngineError && error.code === "unknown_task_field",
+  );
+  assert.throws(
+    () => createTask({ title: "Проверить вход", projectId: "../other" }),
+    (error) => error instanceof TaskEngineError && error.code === "invalid_project_id",
+  );
+});
+
+test("отклоняет управляющие bidi-символы, маскирующие текст", () => {
+  assert.throws(
+    () => createTask({ title: "safe" + String.fromCharCode(0x202e) + "txt" }),
+    (error) => error instanceof TaskEngineError && error.code === "bidi_control_character",
+  );
+});
+
+test("отклоняет управляющие bidi-символы, маскирующие текст", () => {
+  assert.throws(
+    () => createTask({ title: "safe\\u202Etxt" }),
+    (error) => error instanceof TaskEngineError && error.code === "bidi_control_character",
+  );
 });
 
 test("разрешает только последовательный жизненный цикл задачи", () => {
