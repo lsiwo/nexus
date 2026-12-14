@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 
@@ -49,7 +50,7 @@ async function stopChild(child) {
 }
 
 test("HTTP API creates, transitions and persists tasks with security controls", async () => {
-  const dataDirectory = await mkdtemp(path.join(os.tmpdir(), "nexus-core-api-"));
+  const dataDirectory = path.join(os.tmpdir(), "nexus-core-api-" + randomUUID());
   const port = await reservePort();
   const baseUrl = "http://127.0.0.1:" + port;
   let child;
