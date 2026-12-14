@@ -11,8 +11,8 @@ async function withAuth(run, options = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "nexus-auth-"));
   const service = new AuthService({ file: path.join(directory, "nexus-auth.json"), ...options });
   try {
-    await service.initialize();
-    await run(service, directory);
+    const initialized = await service.initialize();
+    await run(service, directory, initialized.bootstrapToken);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -23,21 +23,28 @@ function requestWithCookie(token) {
 }
 
 test("creates one owner account with a salted password hash and restrictive file permissions", async () => {
-  await withAuth(async (auth, directory) => {
+  await withAuth(async (auth, directory, bootstrapToken) => {
     assert.deepEqual(auth.getStatus(), { setupRequired: true, authenticated: false, user: null });
+    assert.equal(typeof bootstrapToken, "string");
+    assert.equal(bootstrapToken.length, 43);
+    assert.equal(Object.hasOwn(auth.getStatus(), "bootstrapToken"), false);
     await assert.rejects(
-      auth.setupOwner("owner", "short"),
+      auth.setupOwner("owner", strongPassword, "invalid-bootstrap-token"),
+      (error) => error.code === "invalid_setup_token" && error.statusCode === 403,
+    );
+    await assert.rejects(
+      auth.setupOwner("owner", "short", bootstrapToken),
       (error) => error.code === "weak_password" && error.statusCode === 422,
     );
 
-    const user = await auth.setupOwner("Owner_1", strongPassword);
+    const user = await auth.setupOwner("Owner_1", strongPassword, bootstrapToken);
     assert.equal(user.username, "owner_1");
     assert.equal(user.role, "owner");
     assert.equal(auth.getStatus().setupRequired, false);
     assert.equal(await auth.verifyCredentials("OWNER_1", strongPassword) !== null, true);
     assert.equal(await auth.verifyCredentials("owner_1", "incorrect-password-value"), null);
     await assert.rejects(
-      auth.setupOwner("second", strongPassword),
+      auth.setupOwner("second", strongPassword, bootstrapToken),
       (error) => error.code === "setup_already_completed" && error.statusCode === 409,
     );
 
@@ -51,8 +58,8 @@ test("creates one owner account with a salted password hash and restrictive file
 });
 
 test("sessions use opaque HttpOnly SameSite cookies and can be revoked", async () => {
-  await withAuth(async (auth) => {
-    await auth.setupOwner("owner", strongPassword);
+  await withAuth(async (auth, _directory, bootstrapToken) => {
+    await auth.setupOwner("owner", strongPassword, bootstrapToken);
     const session = auth.createSession();
     const request = requestWithCookie(session.token);
 
@@ -70,8 +77,8 @@ test("sessions use opaque HttpOnly SameSite cookies and can be revoked", async (
 
 test("sessions expire after inactivity and at the absolute lifetime", async () => {
   let now = 1_000_000;
-  await withAuth(async (auth) => {
-    await auth.setupOwner("owner", strongPassword);
+  await withAuth(async (auth, _directory, bootstrapToken) => {
+    await auth.setupOwner("owner", strongPassword, bootstrapToken);
     const session = auth.createSession();
     const request = requestWithCookie(session.token);
 
@@ -84,8 +91,8 @@ test("sessions expire after inactivity and at the absolute lifetime", async () =
 
   }, { now: () => now, sessionTtlMs: 1000, idleTtlMs: 500 });
 
-  await withAuth(async (auth) => {
-    await auth.setupOwner("owner", strongPassword);
+  await withAuth(async (auth, _directory, bootstrapToken) => {
+    await auth.setupOwner("owner", strongPassword, bootstrapToken);
     const absolute = auth.createSession();
     now += 999;
     assert.ok(auth.getSession(requestWithCookie(absolute.token)));
@@ -95,8 +102,8 @@ test("sessions expire after inactivity and at the absolute lifetime", async () =
 });
 
 test("rejects duplicate cookies and malformed persisted credentials", async () => {
-  await withAuth(async (auth, directory) => {
-    await auth.setupOwner("owner", strongPassword);
+  await withAuth(async (auth, _directory, bootstrapToken) => {
+    await auth.setupOwner("owner", strongPassword, bootstrapToken);
     const session = auth.createSession();
     const duplicate = {
       headers: { cookie: "nexus_session=" + session.token + "; nexus_session=" + session.token },

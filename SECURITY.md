@@ -2,9 +2,9 @@
 
 ## Scope and current status
 
-NEXUS Core 0.4 is a local single-owner development prototype, not a public SaaS release. The API binds to `127.0.0.1`, has first-run owner setup, salted scrypt password hashing, server-side session validation, HttpOnly/SameSite=Strict cookies, Origin checks for state-changing requests, and login/setup rate limits.
+NEXUS Core 0.4 is a local single-owner development prototype, not a public SaaS release. The API binds to `127.0.0.1`, has first-run owner setup protected by a one-time 256-bit bootstrap code printed only to the local API terminal, salted scrypt password hashing, server-side session validation, HttpOnly/SameSite=Strict cookies, Origin checks for state-changing requests, and login/setup rate limits.
 
-The current account model supports exactly one local owner. It does not provide multi-tenant isolation, PostgreSQL, external identity providers, production TLS, production secrets management, or public deployment controls. The API refuses to start with `NODE_ENV=production` until the production release gates are implemented.
+The current account model supports exactly one local owner. The bootstrap code is never returned by an HTTP endpoint and becomes invalid after owner creation or API restart. It does not provide multi-tenant isolation, PostgreSQL, external identity providers, production TLS, production secrets management, or public deployment controls. The API refuses to start with `NODE_ENV=production` until the production release gates are implemented.
 
 **Do not expose port 8787 or the Vite development server to the public internet.** Loopback restrictions and local authentication are defense-in-depth for development, not a substitute for a production security architecture. They do not protect against malware or a compromised process already running as the local user.
 

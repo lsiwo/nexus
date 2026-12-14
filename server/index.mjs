@@ -132,10 +132,10 @@ async function handleRequest(request, response) {
       return;
     }
     const body = await readJson(request);
-    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => !["username", "password"].includes(key))) {
-      throw new TaskEngineError("Ожидались только поля username и password.", 422, "invalid_auth_payload");
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => !["username", "password", "setupToken"].includes(key))) {
+      throw new TaskEngineError("Ожидались только поля username, password и setupToken.", 422, "invalid_auth_payload");
     }
-    const user = await auth.setupOwner(body.username, body.password);
+    const user = await auth.setupOwner(body.username, body.password, body.setupToken);
     const session = auth.createSession();
     sendJson(response, 201, { user }, { "Set-Cookie": auth.cookie(session.token) });
     return;
@@ -279,7 +279,11 @@ async function handleRequest(request, response) {
 }
 
 await initializeStore();
-await auth.initialize();
+const authState = await auth.initialize();
+if (authState.bootstrapToken) {
+  console.info("[NEXUS] Одноразовый код первичной настройки: " + authState.bootstrapToken);
+  authState.bootstrapToken = null;
+}
 
 const server = createServer({ maxHeaderSize: 8 * 1024 }, async (request, response) => {
   request.requestId = randomUUID();

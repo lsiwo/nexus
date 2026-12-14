@@ -82,6 +82,7 @@ export class AuthService {
     this.maxSessions = maxSessions;
     this.now = now;
     this.user = null;
+    this.bootstrapTokenHash = null;
     this.sessions = new Map();
     this.initialized = false;
     this.writeQueue = Promise.resolve();
@@ -113,8 +114,10 @@ export class AuthService {
       }
       this.user = null;
     }
+    const bootstrapToken = this.user ? null : randomBytes(32).toString("base64url");
+    this.bootstrapTokenHash = bootstrapToken ? hashToken(bootstrapToken) : null;
     this.initialized = true;
-    return this.getStatus();
+    return { ...this.getStatus(), bootstrapToken };
   }
 
   assertInitialized() {
@@ -149,10 +152,16 @@ export class AuthService {
     }
   }
 
-  setupOwner(usernameValue, passwordValue) {
+  setupOwner(usernameValue, passwordValue, bootstrapTokenValue) {
     this.assertInitialized();
     const operation = this.writeQueue.then(async () => {
       if (this.user) throw new AuthError("Учётная запись владельца уже создана.", 409, "setup_already_completed");
+      const suppliedHash = hashToken(typeof bootstrapTokenValue === "string" ? bootstrapTokenValue : "");
+      const supplied = Buffer.from(suppliedHash, "hex");
+      const expected = this.bootstrapTokenHash ? Buffer.from(this.bootstrapTokenHash, "hex") : Buffer.alloc(32);
+      if (!this.bootstrapTokenHash || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+        throw new AuthError("Неверный одноразовый код первичной настройки.", 403, "invalid_setup_token");
+      }
       const username = normalizeUsername(usernameValue);
       const password = normalizePassword(passwordValue);
       const salt = randomBytes(16);
@@ -166,6 +175,7 @@ export class AuthService {
       };
       await this.persistUser(user);
       this.user = user;
+      this.bootstrapTokenHash = null;
       return publicUser(user);
     });
     this.writeQueue = operation.catch(() => undefined);

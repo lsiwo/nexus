@@ -472,6 +472,7 @@ function AuthGate({ onBack }: { onBack: () => void }) {
   const [username, setUsername] = useState("owner");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [setupToken, setSetupToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -518,10 +519,11 @@ function AuthGate({ onBack }: { onBack: () => void }) {
     }
     setBusy(true);
     try {
-      if (mode === "setup") await setupOwnerApi(username, password);
+      if (mode === "setup") await setupOwnerApi(username, password, setupToken);
       else await loginApi(username, password);
       setPassword("");
       setConfirmation("");
+      setSetupToken("");
       setMode("authenticated");
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Не удалось выполнить вход.");
@@ -546,8 +548,12 @@ function AuthGate({ onBack }: { onBack: () => void }) {
         ) : (
           <>
             <h1 id="auth-title">{mode === "setup" ? "Создайте аккаунт владельца" : "С возвращением"}</h1>
-            <p className="auth-description">{mode === "setup" ? "Первый запуск: создайте единственную локальную учётную запись. Пароль хранится только в виде солёного scrypt-хеша." : "Введите данные владельца, чтобы открыть своё рабочее пространство."}</p>
+            <p className="auth-description">{mode === "setup" ? "Первый запуск: создайте единственную локальную учётную запись. Сначала возьмите одноразовый код из терминала, где запущен API." : "Введите данные владельца, чтобы открыть своё рабочее пространство."}</p>
             <form className="auth-form" onSubmit={submitAuth}>
+              {mode === "setup" && <>
+                <label htmlFor="nexus-setup-token">Одноразовый код из терминала API</label>
+                <input id="nexus-setup-token" type="password" value={setupToken} onChange={(event) => setSetupToken(event.target.value.trim())} autoComplete="off" spellCheck={false} maxLength={64} required />
+              </>}
               <label htmlFor="nexus-username">Имя пользователя</label>
               <input id="nexus-username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" minLength={3} maxLength={32} required />
               <label htmlFor="nexus-password">Пароль</label>
@@ -558,7 +564,7 @@ function AuthGate({ onBack }: { onBack: () => void }) {
                 <small className="auth-hint">Используйте уникальную парольную фразу длиной не менее 14 символов.</small>
               </>}
               {error && <div className="auth-error" role="alert">{error}</div>}
-              <button className="button button-primary auth-submit" type="submit" disabled={busy || !username.trim() || !password}>{busy ? "Проверяем…" : mode === "setup" ? "Создать защищённый аккаунт" : "Войти в NEXUS"} <ArrowRight size={16} /></button>
+              <button className="button button-primary auth-submit" type="submit" disabled={busy || !username.trim() || !password || (mode === "setup" && !setupToken.trim())}>{busy ? "Проверяем…" : mode === "setup" ? "Создать защищённый аккаунт" : "Войти в NEXUS"} <ArrowRight size={16} /></button>
             </form>
           </>
         )}

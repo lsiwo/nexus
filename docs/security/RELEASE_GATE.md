@@ -4,7 +4,7 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 
 ## Implemented for the local single-owner prototype
 
-- [x] First-run creation of one owner account; duplicate setup is rejected.
+- [x] First-run creation of one owner account protected by a one-time bootstrap code printed only to the local API terminal; duplicate setup is rejected.
 - [x] Passwords stored as salted scrypt hashes; no plaintext password storage.
 - [x] Server-side session validation with opaque tokens, HttpOnly/SameSite=Strict cookies, idle and absolute expiry, logout revocation, and a bounded session count.
 - [x] All current project/task/event endpoints require an authenticated owner session.

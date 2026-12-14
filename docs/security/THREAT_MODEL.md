@@ -26,8 +26,8 @@
 | --- | --- | --- |
 | Remote network access to API | API binds to 127.0.0.1; loopback peer and Host checks | Production network boundary, reverse proxy, TLS |
 | DNS rebinding / hostile Host | Exact loopback Host and port allowlist | Browser testing on supported platforms |
-| Unauthorized API access | Single owner setup, password verification, session required on all data endpoints | Multi-user identity, roles, tenant and object-level authorization |
-| Password guessing | scrypt password hashes, generic login errors, 5 attempts per IP per 15 minutes | Distributed abuse controls, monitoring, optional MFA/passkeys |
+| Unauthorized API access | Single owner setup, local-terminal one-time bootstrap code, password verification, session required on all data endpoints | Multi-user identity, roles, tenant and object-level authorization |
+| Password guessing | scrypt password hashes, generic login errors, 5 attempts per IP per 15 minutes; first-owner setup also requires a one-time local bootstrap code | Distributed abuse controls, monitoring, optional MFA/passkeys |
 | Session theft / CSRF | Random 256-bit token, SHA-256 hash stored in memory, HttpOnly, SameSite=Strict, Origin required, idle/absolute expiry | Production TLS, secure cookie deployment, revocation across instances |
 | Cross-site browser requests | Strict Origin allowlist, Fetch Metadata checks, no permissive CORS | Browser testing and deployment-specific CSRF review |
 | Request flooding | Per-client read/write rate limits, auth-specific limits, request/header timeouts, bounded clients | Distributed rate limiting and abuse detection for hosted deployment |

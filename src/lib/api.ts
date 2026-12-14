@@ -15,10 +15,10 @@ export async function getAuthStatus(): Promise<ApiAuthStatus> {
   return request("/api/auth/status");
 }
 
-export async function setupOwner(username: string, password: string): Promise<ApiAuthUser> {
+export async function setupOwner(username: string, password: string, setupToken: string): Promise<ApiAuthUser> {
   const result = await request<{ user: ApiAuthUser }>("/api/auth/setup", {
     method: "POST",
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, setupToken }),
   });
   return result.user;
 }

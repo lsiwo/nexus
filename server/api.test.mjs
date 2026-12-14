@@ -71,6 +71,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
   const port = await reservePort();
   const baseUrl = "http://127.0.0.1:" + port;
   let child;
+  let serverOutput = "";
 
   try {
     child = spawn(process.execPath, ["server/index.mjs"], {
@@ -80,10 +81,15 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
         API_PORT: String(port),
         NEXUS_DATA_DIR: dataDirectory,
       },
-      stdio: "ignore",
+      stdio: ["ignore", "pipe", "ignore"],
     });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { serverOutput += chunk; });
 
     await waitForApi(child, baseUrl);
+    await delay(50);
+    const setupToken = serverOutput.match(/Одноразовый код первичной настройки: ([A-Za-z0-9_-]{43})/u)?.[1];
+    assert.ok(setupToken, "API must print a one-time first-run setup code to its local terminal");
 
     const healthResponse = await fetch(baseUrl + "/api/health");
     const health = await healthResponse.json();
@@ -95,7 +101,9 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     assert.equal(healthResponse.headers.get("content-security-policy")?.includes("default-src 'none'"), true);
 
     const initialAuthStatus = await fetch(baseUrl + "/api/auth/status");
-    assert.equal((await initialAuthStatus.json()).setupRequired, true);
+    const initialAuth = await initialAuthStatus.json();
+    assert.equal(initialAuth.setupRequired, true);
+    assert.equal(initialAuth.bootstrapToken, undefined);
 
     const unauthenticatedTasks = await fetch(baseUrl + "/api/tasks");
     assert.equal(unauthenticatedTasks.status, 401);
@@ -103,14 +111,14 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const weakSetup = await fetch(baseUrl + "/api/auth/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
-      body: JSON.stringify({ username: "owner", password: "short" }),
+      body: JSON.stringify({ username: "owner", password: "short", setupToken }),
     });
     assert.equal(weakSetup.status, 422);
 
     const setupResponse = await fetch(baseUrl + "/api/auth/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
-      body: JSON.stringify({ username: "owner", password: "test password test password" }),
+      body: JSON.stringify({ username: "owner", password: "test password test password", setupToken }),
     });
     assert.equal(setupResponse.status, 201);
     const sessionCookie = setupResponse.headers.get("set-cookie")?.split(";")[0];
@@ -132,7 +140,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     const duplicateSetup = await fetch(baseUrl + "/api/auth/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
-      body: JSON.stringify({ username: "attacker", password: "test password test password" }),
+      body: JSON.stringify({ username: "attacker", password: "test password test password", setupToken }),
     });
     assert.equal(duplicateSetup.status, 409);
 
