@@ -21,6 +21,14 @@ jobs:
           node-version: 22
       - name: Resolve lockfile for audit
         run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Export temporary lockfile for release bootstrap
+        if: github.ref == 'refs/heads/feat/nexus-core'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nexus-lockfile-bootstrap
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Install dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
       - name: Audit dependencies
