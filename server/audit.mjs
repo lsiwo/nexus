@@ -1,0 +1,243 @@
+import { createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { chmod, lstat, mkdir, open, readFile } from "node:fs/promises";
+import path from "node:path";
+
+const ZERO_HASH = "0".repeat(64);
+const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const HASH_PATTERN = /^[0-9a-f]{64}$/u;
+const ALLOWED_TYPES = new Set([
+  "auth.owner.created",
+  "auth.login.accepted",
+  "auth.login.rejected",
+  "auth.login.rate_limited",
+  "auth.setup.rate_limited",
+  "auth.setup.recovery_blocked",
+  "auth.logout",
+]);
+const ALLOWED_DECISIONS = new Set(["allowed", "denied", "rate_limited"]);
+const INPUT_KEYS = new Set(["type", "actorId", "requestId", "targetId", "decision"]);
+const RECORD_KEYS = new Set([
+  "sequence",
+  "timestamp",
+  "type",
+  "actorId",
+  "requestId",
+  "targetId",
+  "decision",
+  "previousHash",
+  "hash",
+]);
+
+function sha256(value) {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function makePayload(sequence, timestamp, event, previousHash) {
+  return {
+    sequence,
+    timestamp,
+    type: event.type,
+    actorId: event.actorId,
+    requestId: event.requestId,
+    targetId: event.targetId,
+    decision: event.decision,
+    previousHash,
+  };
+}
+
+function normalizeEvent(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("Audit event must be an object.");
+  }
+  const keys = Object.keys(input);
+  if (keys.some((key) => !INPUT_KEYS.has(key))) {
+    throw new TypeError("Audit event contains unsupported fields.");
+  }
+  if (!ALLOWED_TYPES.has(input.type)) {
+    throw new TypeError("Audit event type is not allowlisted.");
+  }
+  if (typeof input.requestId !== "string" || !UUID_PATTERN.test(input.requestId)) {
+    throw new TypeError("Audit event requires a valid requestId.");
+  }
+  if (!ALLOWED_DECISIONS.has(input.decision)) {
+    throw new TypeError("Audit event decision is invalid.");
+  }
+  const actorId = input.actorId ?? null;
+  const targetId = input.targetId ?? null;
+  if (actorId !== null && (typeof actorId !== "string" || !UUID_PATTERN.test(actorId))) {
+    throw new TypeError("Audit actorId must be a UUID or null.");
+  }
+  if (targetId !== null && (typeof targetId !== "string" || !UUID_PATTERN.test(targetId))) {
+    throw new TypeError("Audit targetId must be a UUID or null.");
+  }
+  return {
+    type: input.type,
+    actorId,
+    requestId: input.requestId,
+    targetId,
+    decision: input.decision,
+  };
+}
+
+function verifyRecord(record, expectedSequence, previousHash) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error("Audit log contains a non-object record.");
+  }
+  const keys = Object.keys(record);
+  if (keys.length !== RECORD_KEYS.size || keys.some((key) => !RECORD_KEYS.has(key))) {
+    throw new Error("Audit log record has an invalid schema.");
+  }
+  if (!Number.isSafeInteger(record.sequence) || record.sequence !== expectedSequence) {
+    throw new Error("Audit log sequence is discontinuous.");
+  }
+  if (
+    typeof record.timestamp !== "string" ||
+    !Number.isFinite(Date.parse(record.timestamp)) ||
+    new Date(record.timestamp).toISOString() !== record.timestamp
+  ) {
+    throw new Error("Audit log timestamp is invalid.");
+  }
+  if (!ALLOWED_TYPES.has(record.type) || !ALLOWED_DECISIONS.has(record.decision)) {
+    throw new Error("Audit log contains an unknown event type or decision.");
+  }
+  if (record.actorId !== null && (typeof record.actorId !== "string" || !UUID_PATTERN.test(record.actorId))) {
+    throw new Error("Audit log actorId is invalid.");
+  }
+  if (record.targetId !== null && (typeof record.targetId !== "string" || !UUID_PATTERN.test(record.targetId))) {
+    throw new Error("Audit log targetId is invalid.");
+  }
+  if (typeof record.requestId !== "string" || !UUID_PATTERN.test(record.requestId)) {
+    throw new Error("Audit log requestId is invalid.");
+  }
+  if (record.previousHash !== previousHash || !HASH_PATTERN.test(record.previousHash)) {
+    throw new Error("Audit log hash chain is broken.");
+  }
+  if (typeof record.hash !== "string" || !HASH_PATTERN.test(record.hash)) {
+    throw new Error("Audit log record hash is invalid.");
+  }
+
+  const event = {
+    type: record.type,
+    actorId: record.actorId,
+    requestId: record.requestId,
+    targetId: record.targetId,
+    decision: record.decision,
+  };
+  const payload = makePayload(record.sequence, record.timestamp, event, record.previousHash);
+  if (sha256(JSON.stringify(payload)) !== record.hash) {
+    throw new Error("Audit log integrity verification failed.");
+  }
+  return record.hash;
+}
+
+export class AuditLog {
+  constructor({ file, maxBytes = DEFAULT_MAX_BYTES, now = () => new Date().toISOString() } = {}) {
+    if (typeof file !== "string" || !file.trim()) {
+      throw new TypeError("Audit log file path is required.");
+    }
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024) {
+      throw new TypeError("Audit log maxBytes must be an integer of at least 1024.");
+    }
+    if (typeof now !== "function") throw new TypeError("Audit log clock must be a function.");
+
+    this.file = path.resolve(file);
+    this.maxBytes = maxBytes;
+    this.now = now;
+    this.sequence = 0;
+    this.previousHash = ZERO_HASH;
+    this.initialized = false;
+    this.writeQueue = Promise.resolve();
+  }
+
+  async initialize() {
+    if (this.initialized) return this.getStatus();
+
+    await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    if (process.platform !== "win32") await chmod(path.dirname(this.file), 0o700);
+
+    let content;
+    try {
+      const info = await lstat(this.file);
+      if (!info.isFile() || info.isSymbolicLink()) {
+        throw new Error("Audit log path must be a regular file, not a symlink.");
+      }
+      if (info.size > this.maxBytes) throw new Error("Audit log exceeds its configured size limit.");
+      content = await readFile(this.file, "utf8");
+      if (process.platform !== "win32") await chmod(this.file, 0o600);
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+      const handle = await open(this.file, "wx", 0o600);
+      await handle.close();
+      content = "";
+    }
+
+    if (content && !content.endsWith("\n")) {
+      throw new Error("Audit log ends with an incomplete record.");
+    }
+
+    let sequence = 0;
+    let previousHash = ZERO_HASH;
+    const lines = content ? content.slice(0, -1).split("\n") : [];
+    for (const line of lines) {
+      if (!line) throw new Error("Audit log contains an empty record.");
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        throw new Error("Audit log contains invalid JSON.");
+      }
+      previousHash = verifyRecord(record, sequence + 1, previousHash);
+      sequence += 1;
+    }
+
+    this.sequence = sequence;
+    this.previousHash = previousHash;
+    this.initialized = true;
+    return this.getStatus();
+  }
+
+  getStatus() {
+    if (!this.initialized) throw new Error("Audit log has not been initialized.");
+    return { sequence: this.sequence, headHash: this.previousHash };
+  }
+
+  append(input) {
+    const event = normalizeEvent(input);
+    const operation = this.writeQueue.then(async () => {
+      if (!this.initialized) throw new Error("Audit log has not been initialized.");
+
+      const timestamp = this.now();
+      if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
+        throw new Error("Audit log clock returned an invalid timestamp.");
+      }
+      const payload = makePayload(this.sequence + 1, timestamp, event, this.previousHash);
+      const hash = sha256(JSON.stringify(payload));
+      const line = JSON.stringify({ ...payload, hash }) + "\n";
+      const current = await lstat(this.file);
+      if (!current.isFile() || current.isSymbolicLink()) {
+        throw new Error("Audit log path must remain a regular file, not a symlink.");
+      }
+      if (current.size + Buffer.byteLength(line, "utf8") > this.maxBytes) {
+        throw new Error("Audit log size limit reached; archive and review the log before continuing.");
+      }
+
+      const flags = constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | (constants.O_NOFOLLOW || 0);
+      const handle = await open(this.file, flags, 0o600);
+      try {
+        await handle.writeFile(line, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      if (process.platform !== "win32") await chmod(this.file, 0o600);
+
+      this.sequence += 1;
+      this.previousHash = hash;
+      return { sequence: this.sequence, hash };
+    });
+    this.writeQueue = operation.catch(() => undefined);
+    return operation;
+  }
+}

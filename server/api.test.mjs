@@ -126,6 +126,10 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     assert.match(ownerId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu);
     const sessionCookie = setupResponse.headers.get("set-cookie")?.split(";")[0];
     assert.ok(sessionCookie);
+    const auditFile = path.join(dataDirectory, "nexus-audit.jsonl");
+    let auditRecords = (await readFile(auditFile, "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(auditRecords.some((record) => record.type === "auth.owner.created" && record.actorId === ownerId), true);
+    assert.equal((await stat(auditFile)).mode & 0o777, 0o600);
 
     const authenticatedStatus = await fetch(baseUrl + "/api/auth/status", { headers: { Cookie: sessionCookie } });
     assert.equal((await authenticatedStatus.json()).authenticated, true);
@@ -139,6 +143,8 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
       body: JSON.stringify({ username: "owner", password: "wrong-password-value" }),
     });
     assert.equal(wrongLogin.status, 401);
+    auditRecords = (await readFile(auditFile, "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(auditRecords.some((record) => record.type === "auth.login.rejected" && record.decision === "denied"), true);
 
     const duplicateSetup = await fetch(baseUrl + "/api/auth/setup", {
       method: "POST",
@@ -286,16 +292,23 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
       body: JSON.stringify({ username: "owner", password: "test password test password" }),
     });
     assert.equal(loginAgain.status, 200);
+    auditRecords = (await readFile(auditFile, "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(auditRecords.some((record) => record.type === "auth.login.accepted" && record.actorId === ownerId), true);
     const renewedCookie = loginAgain.headers.get("set-cookie")?.split(";")[0];
     assert.ok(renewedCookie);
     assert.notEqual(renewedCookie, sessionCookie);
     const renewedAccess = await fetch(baseUrl + "/api/tasks", { headers: { Cookie: renewedCookie } });
     assert.equal(renewedAccess.status, 200);
-    await fetch(baseUrl + "/api/auth/logout", {
+    const finalLogout = await fetch(baseUrl + "/api/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: renewedCookie },
       body: "{}",
     });
+    assert.equal(finalLogout.status, 200);
+    auditRecords = (await readFile(auditFile, "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(auditRecords.some((record) => record.type === "auth.logout" && record.actorId === ownerId), true);
+    assert.equal(auditRecords.every((record, index) => record.sequence === index + 1), true);
+    assert.equal(auditRecords.some((record) => JSON.stringify(record).includes("test password test password")), false);
   } finally {
     await stopChild(child);
     await rm(dataDirectory, { recursive: true, force: true });
@@ -344,6 +357,8 @@ await bindStoreOwner(${JSON.stringify(ownerId)});`;
     });
     assert.equal(response.status, 409);
     assert.equal((await response.json()).error.code, "owner_recovery_required");
+    const recoveryAudit = (await readFile(path.join(dataDirectory, "nexus-audit.jsonl"), "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(recoveryAudit.some((record) => record.type === "auth.setup.recovery_blocked" && record.decision === "denied"), true);
     await assert.rejects(stat(path.join(dataDirectory, "nexus-auth.json")), { code: "ENOENT" });
   } finally {
     await stopChild(child);

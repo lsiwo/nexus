@@ -9,6 +9,7 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [x] Server-side session validation with opaque tokens, HttpOnly/SameSite=Strict cookies, idle and absolute expiry, logout revocation, and a bounded session count.
 - [x] All current project/task/event endpoints require an authenticated owner session.
 - [x] Projects, tasks, and events are bound to the authenticated owner's ID; owner-scoped reads/writes reject mismatches, and first-run setup cannot claim already-bound workspace data.
+- [x] Authentication audit log uses a strict event schema and hash chain; startup rejects tampering, truncation, and symlinks; sensitive fields are not accepted.
 - [x] State-changing requests require an exact allowed Origin; cross-site Fetch Metadata is rejected.
 - [x] Login and setup rate limits; unauthenticated API access tests.
 - [x] Production API startup blocked while production infrastructure and independent review are incomplete.
@@ -21,7 +22,7 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [ ] Production identity/session management, secure cookies, CSRF tokens where appropriate, and TLS/HSTS at the edge.
 - [ ] Secret manager, short-lived credentials, rotation, and redaction.
 - [ ] API schema validation, distributed abuse quotas, bot detection, and alerting.
-- [ ] AI tool broker with default-deny policy, sandboxing, egress controls, and explicit approval gates.
+- [ ] AI tool broker with default-deny policy, sandboxing, egress controls, per-run quotas, tamper-evident tool-decision audit records, and explicit approval gates.
 - [ ] Prompt-injection adversarial test suite across files, web pages, emails, and tool outputs.
 - [ ] Dependency lockfile committed; dependency audit and SBOM generated.
 - [x] CI actions pinned to reviewed commit SHAs; Dependabot monitors action updates.

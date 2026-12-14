@@ -4,6 +4,7 @@ import { createTask, transitionTask, TaskEngineError, TASK_STATUSES } from "./ta
 import { bindStoreOwner, getOwnerSnapshot, getStoreOwnerId, initializeStore, storageInfo, transactForOwner } from "./store.mjs";
 import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./security.mjs";
 import { AuthError, AuthService } from "./auth.mjs";
+import { AuditLog } from "./audit.mjs";
 import path from "node:path";
 
 const port = Number(process.env.API_PORT ?? "8787");
@@ -38,6 +39,9 @@ const setupLimiter = new RateLimiter({
 const auth = new AuthService({
   file: path.join(path.dirname(storageInfo.file), "nexus-auth.json"),
   legacyFile: process.env.NEXUS_DATA_DIR ? null : path.join(process.cwd(), "data", "nexus-auth.json"),
+});
+const audit = new AuditLog({
+  file: path.join(path.dirname(storageInfo.file), "nexus-audit.jsonl"),
 });
 
 function sendJson(response, statusCode, payload, extraHeaders = {}) {
@@ -129,6 +133,7 @@ async function handleRequest(request, response) {
   if (request.method === "POST" && url.pathname === "/api/auth/setup") {
     const limit = setupLimiter.consume(request.socket.remoteAddress || "unknown", request.method);
     if (!limit.allowed) {
+      await audit.append({ type: "auth.setup.rate_limited", requestId: request.requestId, decision: "rate_limited" });
       sendJson(response, 429, { error: { code: "setup_rate_limited", message: "Слишком много попыток первичной настройки." } }, { "Retry-After": String(limit.retryAfterSeconds) });
       return;
     }
@@ -137,10 +142,12 @@ async function handleRequest(request, response) {
       throw new TaskEngineError("Ожидались только поля username, password и setupToken.", 422, "invalid_auth_payload");
     }
     if (getStoreOwnerId()) {
+      await audit.append({ type: "auth.setup.recovery_blocked", requestId: request.requestId, decision: "denied" });
       throw new AuthError("Рабочие данные уже привязаны к прежней учётной записи, но её файл авторизации отсутствует. Создание нового владельца заблокировано для защиты данных; требуется восстановление прежней учётной записи.", 409, "owner_recovery_required");
     }
     const user = await auth.setupOwner(body.username, body.password, body.setupToken);
     await bindStoreOwner(user.id);
+    await audit.append({ type: "auth.owner.created", actorId: user.id, targetId: user.id, requestId: request.requestId, decision: "allowed" });
     console.info("[NEXUS auth] first owner created", { requestId: request.requestId, userId: user.id });
     const session = auth.createSession();
     sendJson(response, 201, { user }, { "Set-Cookie": auth.cookie(session.token) });
@@ -150,6 +157,7 @@ async function handleRequest(request, response) {
   if (request.method === "POST" && url.pathname === "/api/auth/login") {
     const limit = loginLimiter.consume(request.socket.remoteAddress || "unknown", request.method);
     if (!limit.allowed) {
+      await audit.append({ type: "auth.login.rate_limited", requestId: request.requestId, decision: "rate_limited" });
       console.warn("[NEXUS auth] login rate limited", { requestId: request.requestId });
       sendJson(response, 429, { error: { code: "login_rate_limited", message: "Слишком много попыток входа. Попробуйте позже." } }, { "Retry-After": String(limit.retryAfterSeconds) });
       return;
@@ -160,10 +168,12 @@ async function handleRequest(request, response) {
     }
     const user = await auth.verifyCredentials(body.username, body.password);
     if (!user) {
+      await audit.append({ type: "auth.login.rejected", requestId: request.requestId, decision: "denied" });
       console.warn("[NEXUS auth] login rejected", { requestId: request.requestId, code: "invalid_credentials" });
       throw new AuthError("Неверное имя пользователя или пароль.", 401, "invalid_credentials");
     }
     await bindStoreOwner(user.id);
+    await audit.append({ type: "auth.login.accepted", actorId: user.id, targetId: user.id, requestId: request.requestId, decision: "allowed" });
     console.info("[NEXUS auth] login accepted", { requestId: request.requestId, userId: user.id });
     const session = auth.createSession();
     sendJson(response, 200, { user }, { "Set-Cookie": auth.cookie(session.token) });
@@ -173,7 +183,10 @@ async function handleRequest(request, response) {
   if (request.method === "POST" && url.pathname === "/api/auth/logout") {
     const user = auth.getSession(request);
     auth.destroySession(request);
-    if (user) console.info("[NEXUS auth] logout", { requestId: request.requestId, userId: user.id });
+    if (user) {
+      await audit.append({ type: "auth.logout", actorId: user.id, targetId: user.id, requestId: request.requestId, decision: "allowed" });
+      console.info("[NEXUS auth] logout", { requestId: request.requestId, userId: user.id });
+    }
     sendJson(response, 200, { ok: true }, { "Set-Cookie": auth.clearCookie() });
     return;
   }
@@ -297,6 +310,7 @@ async function handleRequest(request, response) {
 }
 
 await initializeStore();
+await audit.initialize();
 const authState = await auth.initialize();
 if (authState.bootstrapToken) {
   console.info("[NEXUS] Одноразовый код первичной настройки: " + authState.bootstrapToken);

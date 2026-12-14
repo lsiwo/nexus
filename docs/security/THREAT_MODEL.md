@@ -36,8 +36,8 @@
 | Identifier/path manipulation | UUID validation and project ID validation | Centralized routing/schema validation |
 | Dependency compromise | npm audit, Dependabot, CodeQL, pinned workflow actions, secret scanning | Committed lockfile, SBOM and artifact provenance |
 | Prompt injection / malicious agent instructions | Agent execution is not connected; policy documented before implementation | Tool broker, sandbox, egress allowlist, approval gates, adversarial evaluations |
-| Credential leakage | Password hash isolated in auth file; no provider credentials currently stored | Secret manager, short-lived credentials, rotation, redaction |
-| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes; per-user LOCALAPPDATA default on Windows; owner-bound schema v2; recovery setup blocked if auth file is missing but data remains bound | PostgreSQL, encrypted backups, restore drills, tamper-evident audit integrity |
+| Credential leakage | Password hash isolated in auth file; no provider credentials currently stored; strict auth audit schema rejects secrets and arbitrary payloads | Secret manager, short-lived credentials, rotation, redaction |
+| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes; per-user LOCALAPPDATA default on Windows; owner-bound schema v2; recovery setup blocked if auth file is missing but data remains bound; authentication audit hash chain verified at startup | PostgreSQL, encrypted backups, restore drills, externally anchored audit integrity |
 
 ## Trust boundaries
 
