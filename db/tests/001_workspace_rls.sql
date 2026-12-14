@@ -102,7 +102,7 @@ INSERT INTO nexus.security_audit_events (
   repeat('1', 64)
 );
 
-DO $
+DO $$
 BEGIN
   UPDATE nexus.security_audit_events
     SET decision = 'allowed'
