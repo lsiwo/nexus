@@ -12,6 +12,20 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: nexus_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: nexus_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nexus_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -31,6 +45,14 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+      - name: Verify PostgreSQL workspace schema and row-level security
+        env:
+          PGPASSWORD: nexus_ci_password
+        run: |
+          psql --host 127.0.0.1 --username postgres --dbname nexus_ci --set ON_ERROR_STOP=1 --file db/migrations/001_workspace_core.sql
+          psql --host 127.0.0.1 --username postgres --dbname nexus_ci --set ON_ERROR_STOP=1 --file db/tests/001_workspace_rls.sql
       - name: Generate CycloneDX SBOM
         run: npm sbom --omit=dev --sbom-format cyclonedx > nexus-sbom.cdx.json
       - name: Upload CycloneDX SBOM

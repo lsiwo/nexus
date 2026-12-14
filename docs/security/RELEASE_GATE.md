@@ -13,12 +13,13 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [x] State-changing requests require an exact allowed Origin; cross-site Fetch Metadata is rejected.
 - [x] Login and setup rate limits; unauthenticated API access tests.
 - [x] Production API startup blocked while production infrastructure and independent review are incomplete.
+- [x] Initial PostgreSQL multi-workspace schema with RLS policies and real PostgreSQL 17 cross-tenant SQL tests in CI; current API still uses JSON and is not yet protected by this database layer.
 
 ## Still required before hosted beta
 
 - [ ] Multi-user identity, safe account recovery, roles, and workspace membership management.
 - [ ] Multi-tenant object-level authorization and tenant isolation tests, including cross-tenant IDOR tests.
-- [ ] PostgreSQL with least-privilege roles, migrations, backups, and restore drills.
+- [ ] PostgreSQL runtime integration, checksum/lock migration runner, separate least-privilege login role, encrypted backups, and restore drills.
 - [ ] Production identity/session management, secure cookies, CSRF tokens where appropriate, and TLS/HSTS at the edge.
 - [ ] Secret manager, short-lived credentials, rotation, and redaction.
 - [ ] API schema validation, distributed abuse quotas, bot detection, and alerting.

@@ -37,7 +37,7 @@
 | Dependency compromise | npm audit, Dependabot, CodeQL, pinned workflow actions, secret scanning | Committed lockfile, SBOM and artifact provenance |
 | Prompt injection / malicious agent instructions | Agent execution is not connected; server-side authorization stub denies every tool proposal, exposes an empty registry, and writes a hash-chained denial record with a server-allowlisted category only (no raw arguments) | Executable tool broker only after multi-user authorization, sandbox, egress allowlist, quotas, approval gates, adversarial evaluations and independent review |
 | Credential leakage | Password hash isolated in auth file; no provider credentials currently stored; strict auth audit schema rejects secrets and arbitrary payloads | Secret manager, short-lived credentials, rotation, redaction |
-| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes; per-user LOCALAPPDATA default on Windows; owner-bound schema v2; recovery setup blocked if auth file is missing but data remains bound; authentication audit hash chain verified at startup; filtered JSON export requires owner session | PostgreSQL, encrypted backups, restore drills, externally anchored audit integrity |
+| Data loss/tampering | Atomic JSON file replacement; restricted POSIX file modes; per-user LOCALAPPDATA default on Windows; owner-bound schema v2; recovery setup blocked if auth file is missing but data remains bound; authentication/denied-agent audit hash chain verified at startup; initial PostgreSQL tenant schema and RLS SQL tests run on PostgreSQL 17 in CI (not yet used by API) | PostgreSQL runtime integration, encrypted backups, restore drills, externally anchored audit integrity |
 
 ## Trust boundaries
 
@@ -56,6 +56,7 @@
 - No shell, arbitrary network, filesystem-wide access, or secrets by default for AI agents.
 - Destructive, external, financial, permission-changing, or data-export actions require fresh explicit human approval.
 - Every future tool call must be validated server-side against a typed allowlist and the authenticated user's permissions.
+- PostgreSQL RLS context settings are defense-in-depth only; they are not secrets and do not prevent arbitrary SQL injection from changing them. Use parameterized SQL and establish identity/workspace context only from a validated server-side session inside the same transaction.
 - Never claim that a scan or test proves the absence of all vulnerabilities.
 
 ## Release gates
