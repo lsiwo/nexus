@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { createTask, transitionTask, TaskEngineError, TASK_STATUSES } from "./task-engine.mjs";
+import { createTask, reviseTaskBrief, transitionTask, TaskEngineError, TASK_STATUSES } from "./task-engine.mjs";
 import { bindStoreOwner, getOwnerSnapshot, getStoreOwnerId, initializeStore, storageInfo, transactForOwner } from "./store.mjs";
 import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./security.mjs";
 import { AuthError, AuthService } from "./auth.mjs";
