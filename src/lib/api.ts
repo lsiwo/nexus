@@ -77,3 +77,33 @@ export async function updateTaskStatus(id: string, status: ApiTaskStatus): Promi
   });
   return result.task;
 }
+
+export type ApiProject = {
+  id: string;
+  name: string;
+  description: string;
+  status: "active" | "draft";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ApiEvent = {
+  id: string;
+  type: string;
+  taskId: string;
+  title: string;
+  createdAt: string;
+  from?: string;
+  to?: string;
+  status?: string;
+};
+
+export async function listProjects(): Promise<ApiProject[]> {
+  const result = await request<{ projects: ApiProject[] }>("/api/projects");
+  return result.projects;
+}
+
+export async function listEvents(): Promise<ApiEvent[]> {
+  const result = await request<{ events: ApiEvent[] }>("/api/events");
+  return result.events;
+}

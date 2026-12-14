@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { createTask as createTaskApi, getApiHealth, listTasks, updateTaskStatus, type ApiTask, type ApiTaskStatus } from "./lib/api";
+import { createTask as createTaskApi, getApiHealth, listEvents, listProjects, listTasks, updateTaskStatus, type ApiEvent, type ApiProject, type ApiTask, type ApiTaskStatus } from "./lib/api";
 import {
   Activity,
   ArrowDownRight,
@@ -50,6 +50,7 @@ type Task = {
   category: string;
   time: string;
   apiStatus?: ApiTaskStatus;
+  projectId?: string;
   plan?: ApiTask["plan"];
 };
 
@@ -92,10 +93,19 @@ function mapApiTask(task: ApiTask): Task {
     detail: task.description || task.detail || "Создана в NEXUS Core",
     status: statusLabels[task.status],
     apiStatus: task.status,
+    projectId: task.projectId,
     category: task.category,
     time: new Date(task.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
     plan: task.plan,
   };
+}
+
+function describeEvent(event: ApiEvent): string {
+  if (event.type === "task.created") return "Задача добавлена в рабочий поток";
+  if (event.type === "task.started") return "Задача переведена в работу";
+  if (event.type === "task.completed") return "Задача отмечена выполненной";
+  if (event.type === "task.status_changed") return "Статус изменён: " + (event.from || "—") + " → " + (event.to || "—");
+  return "Событие рабочего пространства";
 }
 
 const modules = [
@@ -238,6 +248,8 @@ function Workspace({ onBack }: { onBack: () => void }) {
   const [page, setPage] = useState<Page>("overview");
   const [prompt, setPrompt] = useState("");
   const [tasks, setTasks] = useState<Task[]>(loadSavedTasks);
+  const [projects, setProjects] = useState<ApiProject[]>([]);
+  const [events, setEvents] = useState<ApiEvent[]>([]);
   const [apiState, setApiState] = useState<"checking" | "online" | "offline">("checking");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
@@ -250,10 +262,12 @@ function Workspace({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getApiHealth(), listTasks()])
-      .then(([, apiTasks]) => {
+    Promise.all([getApiHealth(), listTasks(), listProjects(), listEvents()])
+      .then(([, apiTasks, apiProjects, apiEvents]) => {
         if (!active) return;
         setTasks(apiTasks.map(mapApiTask));
+        setProjects(apiProjects);
+        setEvents(apiEvents);
         setApiState("online");
       })
       .catch(() => {
@@ -273,6 +287,14 @@ function Workspace({ onBack }: { onBack: () => void }) {
       setNotice("Не удалось сохранить задачи в этом браузере.");
     }
   }, [tasks]);
+
+  async function refreshEvents() {
+    try {
+      setEvents(await listEvents());
+    } catch {
+      // Keep the last successfully loaded event history.
+    }
+  }
 
   async function advanceTaskStatus(taskId: string) {
     const currentTask = tasks.find((task) => task.id === taskId);
@@ -294,6 +316,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
       try {
         const updated = await updateTaskStatus(taskId, apiStatuses[nextLabel]);
         setTasks((current) => current.map((task) => task.id === taskId ? mapApiTask(updated) : task));
+        await refreshEvents();
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Не удалось обновить статус задачи.");
       }
@@ -313,6 +336,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
       if (apiState === "online") {
         const created = await createTaskApi(value);
         setTasks((current) => [mapApiTask(created), ...current]);
+        await refreshEvents();
         setNotice("Задача сохранена на сервере. Task Engine подготовил стартовый план; ИИ-исполнение пока не подключено.");
       } else {
         setTasks((current) => [{
@@ -336,7 +360,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
 
   const navItems = [
     { id: "overview" as const, label: "Обзор", icon: LayoutDashboard },
-    { id: "projects" as const, label: "Проекты", icon: FolderKanban, count: "2" },
+    { id: "projects" as const, label: "Проекты", icon: FolderKanban, count: String(projects.length || 2) },
     { id: "modules" as const, label: "Модули", icon: Blocks },
     { id: "history" as const, label: "История", icon: Clock3 },
   ];
@@ -380,7 +404,7 @@ function Workspace({ onBack }: { onBack: () => void }) {
             <div className="stats-grid">
               <div className="stat-card"><div className="stat-top"><span>Активные задачи</span><span className="stat-icon stat-purple"><Activity size={16} /></span></div><strong>{tasks.filter((task) => task.status !== "Готово").length.toString().padStart(2, "0")}</strong><small><span className="stat-positive">+1</span> за сегодня</small></div>
               <div className="stat-card"><div className="stat-top"><span>Завершено</span><span className="stat-icon stat-green"><CheckCheck size={16} /></span></div><strong>{completed.toString().padStart(2, "0")}</strong><small>Задач в рабочем пространстве</small></div>
-              <div className="stat-card"><div className="stat-top"><span>Проекты</span><span className="stat-icon stat-blue"><FolderKanban size={16} /></span></div><strong>02</strong><small>1 активный · 1 черновик</small></div>
+              <div className="stat-card"><div className="stat-top"><span>Проекты</span><span className="stat-icon stat-blue"><FolderKanban size={16} /></span></div><strong>{String(projects.length).padStart(2, "0")}</strong><small>В рабочем пространстве</small></div>
               <div className="stat-card"><div className="stat-top"><span>Контроль</span><span className="stat-icon stat-orange"><ShieldCheck size={16} /></span></div><strong>100%</strong><small>Все действия под контролем</small></div>
             </div>
 
@@ -426,11 +450,49 @@ function Workspace({ onBack }: { onBack: () => void }) {
             </section>
           </>}
 
-          {page === "projects" && <section className="content-panel"><div className="panel-title-row"><div><h2>Ваши проекты</h2><p>Проекты локального рабочего пространства NEXUS.</p></div><button className="button button-primary" onClick={() => setNotice("Создание проектов будет добавлено в следующем этапе.")}><Plus size={15} /> Создать проект</button></div><div className="project-grid"><article className="project-card"><div className="project-card-top"><span className="project-cover cover-violet"><Layers3 size={22} /></span><span className="project-state state-live">Активен</span></div><h3>Запуск NEXUS</h3><p>Разработка продукта, исследование рынка и подготовка MVP.</p><div className="project-progress"><div><span>Прогресс</span><b>35%</b></div><i><span style={{ width: "35%" }} /></i></div><div className="project-card-foot"><span>4 этапа</span><span>Обновлён сегодня</span></div></article><article className="project-card"><div className="project-card-top"><span className="project-cover cover-blue"><Compass size={22} /></span><span className="project-state state-draft">Черновик</span></div><h3>Личные задачи</h3><p>Исследования, идеи и небольшие поручения в одном месте.</p><div className="project-progress"><div><span>Прогресс</span><b>0%</b></div><i><span style={{ width: "0%" }} /></i></div><div className="project-card-foot"><span>Пока без этапов</span><span>Создан сегодня</span></div></article></div></section>}
+          {page === "projects" && <section className="content-panel">
+            <div className="panel-title-row">
+              <div><h2>Ваши проекты</h2><p>Проекты, загруженные из локального хранилища NEXUS.</p></div>
+              <button className="button button-primary" onClick={() => setNotice("Создание проектов будет следующим шагом Task Engine.")}><Plus size={15} /> Создать проект</button>
+            </div>
+            {projects.length === 0 ? <div className="empty-state"><FolderKanban size={22} /><b>Проектов пока нет</b><span>Создайте первый проект, чтобы группировать задачи.</span></div> : <div className="project-grid">
+              {projects.map((project) => {
+                const projectTasks = tasks.filter((task) => task.projectId === project.id);
+                const doneTasks = projectTasks.filter((task) => task.status === "Готово").length;
+                const progress = projectTasks.length ? Math.round((doneTasks / projectTasks.length) * 100) : 0;
+                return <article className="project-card" key={project.id}>
+                  <div className="project-card-top">
+                    <span className={`project-cover ${project.status === "active" ? "cover-violet" : "cover-blue"}`}><Layers3 size={22} /></span>
+                    <span className={`project-state ${project.status === "active" ? "state-live" : "state-draft"}`}>{project.status === "active" ? "Активен" : "Черновик"}</span>
+                  </div>
+                  <h3>{project.name}</h3>
+                  <p>{project.description}</p>
+                  <div className="project-progress"><div><span>Завершено задач</span><b>{progress}%</b></div><i><span style={{ width: progress + "%" }} /></i></div>
+                  <div className="project-card-foot"><span>{projectTasks.length} задач</span><span>Обновлён {new Date(project.updatedAt).toLocaleDateString("ru-RU")}</span></div>
+                </article>;
+              })}
+            </div>}
+          </section>}
 
           {page === "modules" && <section className="content-panel"><div className="panel-title-row"><div><h2>Инструменты NEXUS</h2><p>Модули будут подключаться к единому движку задач.</p></div><span className="planned-label">АРХИТЕКТУРА MVP</span></div><div className="workspace-module-grid">{modules.map((module) => { const Icon = module.icon; return <article className="workspace-module-card" key={module.name}><div className={`module-icon ${module.tint}`}><Icon size={20} /></div><h3>{module.name}</h3><p>{module.detail}</p><span className="module-state"><i />{module.state}</span></article>; })}</div><div className="info-callout"><LockKeyhole size={17} /><span><b>Безопасное подключение.</b> Каждый модуль получит только те права, которые вы ему разрешите. Внешние действия будут требовать подтверждения.</span></div></section>}
 
-          {page === "history" && <section className="content-panel"><div className="panel-title-row"><div><h2>Последние события</h2><p>История демонстрационной рабочей среды.</p></div><span className="planned-label">ЛОКАЛЬНОЕ ДЕМО</span></div><div className="history-list"><div><span className="history-icon done"><Check size={15} /></span><div><b>Собрана структура лендинга</b><small>Проект «Запуск NEXUS» · задача отмечена выполненной</small></div><time>10:42</time></div><div><span className="history-icon progress"><Activity size={15} /></span><div><b>Начато исследование рынка</b><small>Проект «Запуск NEXUS» · анализ альтернатив</small></div><time>10:38</time></div><div><span className="history-icon created"><Plus size={15} /></span><div><b>Создано рабочее пространство</b><small>Подготовлен демонстрационный набор данных</small></div><time>10:30</time></div></div></section>}
+          {page === "history" && <section className="content-panel">
+            <div className="panel-title-row">
+              <div><h2>Последние события</h2><p>Журнал действий, сохранённый backend.</p></div>
+              <span className="planned-label">СЕРВЕРНЫЙ ЖУРНАЛ</span>
+            </div>
+            {events.length === 0 ? <div className="empty-state"><Clock3 size={22} /><b>Событий пока нет</b><span>Создание и изменение задач появятся здесь.</span></div> : <div className="history-list">
+              {events.map((event) => {
+                const isCompleted = event.type === "task.completed" || event.to === "completed";
+                const isProgress = event.type === "task.started" || event.to === "in_progress";
+                return <div key={event.id}>
+                  <span className={`history-icon ${isCompleted ? "done" : isProgress ? "progress" : "created"}`}>{isCompleted ? <Check size={15} /> : isProgress ? <Activity size={15} /> : <Plus size={15} />}</span>
+                  <div><b>{event.title || "Событие NEXUS"}</b><small>{describeEvent(event)}</small></div>
+                  <time>{new Date(event.createdAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</time>
+                </div>;
+              })}
+            </div>}
+          </section>}
 
           <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.2.0</span><span><i /> {apiState === "online" ? "Локальный backend подключён" : apiState === "offline" ? "Работа в локальном режиме" : "Проверяем подключение API"}</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
         </div>
