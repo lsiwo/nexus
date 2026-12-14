@@ -237,7 +237,19 @@ export async function bindStoreOwner(ownerId) {
 
 export function getStoreOwnerId() {
   if (!state) throw new Error("Хранилище ещё не инициализировано.");
-  return state.ownerId || null;
+  const ownerIds = new Set(
+    ["projects", "tasks", "events"].flatMap((name) =>
+      state[name].map((record) => record.ownerId).filter(Boolean)
+    )
+  );
+  if (ownerIds.size > 1) {
+    throw new StoreOwnershipError("В хранилище обнаружены записи разных владельцев; первичная настройка заблокирована.");
+  }
+  const recordOwnerId = ownerIds.values().next().value || null;
+  if (state.ownerId && recordOwnerId && state.ownerId !== recordOwnerId) {
+    throw new StoreOwnershipError("Метка владельца хранилища не совпадает с владельцем записей.");
+  }
+  return state.ownerId || recordOwnerId || null;
 }
 
 export function getOwnerSnapshot(ownerId) {

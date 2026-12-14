@@ -101,3 +101,42 @@ process.stdout.write(JSON.stringify({
     await rm(dataDirectory, { recursive: true, force: true });
   }
 });
+
+
+test("detects a bound record owner even if the top-level owner marker is missing", async () => {
+  const dataDirectory = await mkdtemp(path.join(os.tmpdir(), "nexus-store-owner-marker-"));
+  try {
+    const moduleUrl = new URL("./store.mjs", import.meta.url).href;
+    const ownerId = "55555555-5555-4555-8555-555555555555";
+    const prepareScript = `import { initializeStore, bindStoreOwner, storageInfo } from ${JSON.stringify(moduleUrl)};
+import { readFile, writeFile } from "node:fs/promises";
+await initializeStore();
+await bindStoreOwner(${JSON.stringify(ownerId)});
+const state = JSON.parse(await readFile(storageInfo.file, "utf8"));
+state.ownerId = null;
+await writeFile(storageInfo.file, JSON.stringify(state));
+`;
+    const prepared = spawnSync(process.execPath, ["--input-type=module", "-e", prepareScript], {
+      cwd: process.cwd(),
+      env: { ...process.env, NEXUS_DATA_DIR: dataDirectory },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(prepared.status, 0, prepared.stderr);
+
+    const inspectScript = `import { initializeStore, getStoreOwnerId } from ${JSON.stringify(moduleUrl)};
+await initializeStore();
+process.stdout.write(getStoreOwnerId() || "none");
+`;
+    const inspected = spawnSync(process.execPath, ["--input-type=module", "-e", inspectScript], {
+      cwd: process.cwd(),
+      env: { ...process.env, NEXUS_DATA_DIR: dataDirectory },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(inspected.status, 0, inspected.stderr);
+    assert.equal(inspected.stdout, ownerId);
+  } finally {
+    await rm(dataDirectory, { recursive: true, force: true });
+  }
+});
