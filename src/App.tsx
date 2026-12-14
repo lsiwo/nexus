@@ -1,0 +1,314 @@
+import { FormEvent, useMemo, useState } from "react";
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  AudioWaveform,
+  Blocks,
+  BookOpen,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Clock3,
+  Command,
+  Compass,
+  Cpu,
+  FileText,
+  Filter,
+  FolderKanban,
+  Gauge,
+  Github,
+  Globe2,
+  Layers3,
+  LayoutDashboard,
+  LockKeyhole,
+  Menu,
+  MessageSquareText,
+  MoreHorizontal,
+  Paperclip,
+  Play,
+  Plus,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  WandSparkles,
+  Workflow,
+  X,
+  Zap,
+} from "lucide-react";
+
+type View = "home" | "workspace";
+type Page = "overview" | "projects" | "modules" | "history";
+type TaskStatus = "В очереди" | "В работе" | "Готово";
+
+type Task = {
+  id: number;
+  title: string;
+  detail: string;
+  status: TaskStatus;
+  category: string;
+  time: string;
+};
+
+const initialTasks: Task[] = [
+  {
+    id: 1,
+    title: "Собрать структуру лендинга",
+    detail: "Экран, оффер, сценарий первого запуска",
+    status: "Готово",
+    category: "Продукт",
+    time: "10:42",
+  },
+  {
+    id: 2,
+    title: "Проверить конкурентов в РФ",
+    detail: "Найти свободную нишу и сформулировать отличие",
+    status: "В работе",
+    category: "Исследование",
+    time: "10:38",
+  },
+  {
+    id: 3,
+    title: "Подготовить модель тарифов",
+    detail: "Лимиты, себестоимость, маржинальность",
+    status: "В очереди",
+    category: "Экономика",
+    time: "10:35",
+  },
+];
+
+const modules = [
+  { icon: Compass, name: "Исследователь", detail: "Рынок, источники, сравнения и выводы", tint: "lavender", state: "Готов к подключению" },
+  { icon: Blocks, name: "Конструктор", detail: "Сайты, интерфейсы, приложения и прототипы", tint: "blue", state: "Готов к подключению" },
+  { icon: FileText, name: "Документы", detail: "Тексты, таблицы, презентации и отчёты", tint: "mint", state: "В разработке" },
+  { icon: Workflow, name: "Автоматизация", detail: "Повторяемые процессы и интеграции", tint: "orange", state: "В планах" },
+];
+
+const pageCopy: Record<Page, { title: string; subtitle: string }> = {
+  overview: { title: "Рабочее пространство", subtitle: "Всё, что нужно для движения от задачи к результату." },
+  projects: { title: "Проекты", subtitle: "Большие цели, разбитые на управляемые рабочие потоки." },
+  modules: { title: "Модули", subtitle: "Специализированные инструменты внутри единой системы." },
+  history: { title: "История", subtitle: "Действия, решения и результаты — без потери контекста." },
+};
+
+function Brand({ light = false }: { light?: boolean }) {
+  return (
+    <div className={`brand ${light ? "brand-light" : ""}`}>
+      <span className="brand-mark"><span /><span /><span /><span /></span>
+      <span className="brand-word">NEXUS<span className="brand-period">.</span></span>
+    </div>
+  );
+}
+
+function Home({ onOpen }: { onOpen: () => void }) {
+  return (
+    <div className="site-shell">
+      <header className="site-header">
+        <a className="brand-link" href="#top" aria-label="NEXUS — главная"><Brand /></a>
+        <nav className="site-nav" aria-label="Главная навигация">
+          <a href="#how">Как работает</a>
+          <a href="#modules">Возможности</a>
+          <a href="#principles">Подход</a>
+        </nav>
+        <div className="header-actions">
+          <button className="button button-quiet header-login" onClick={onOpen}>Войти в демо</button>
+          <button className="button button-dark header-cta" onClick={onOpen}>Открыть NEXUS <ArrowUpRight size={15} /></button>
+        </div>
+      </header>
+
+      <main id="top">
+        <section className="hero">
+          <div className="hero-copy">
+            <div className="eyebrow"><span className="eyebrow-dot" /> НОВЫЙ ПОДХОД К РАБОТЕ С ИИ</div>
+            <h1>Меньше переключений.<br /><span>Больше сделанного.</span></h1>
+            <p className="hero-lead">NEXUS превращает разрозненные задачи в понятный процесс: планирует работу, подключает нужные инструменты и собирает результат в одном месте.</p>
+            <div className="hero-actions">
+              <button className="button button-primary button-large" onClick={onOpen}>Попробовать рабочее пространство <ArrowRight size={17} /></button>
+              <a className="text-link" href="#how">Посмотреть принцип работы <ArrowDownRight size={16} /></a>
+            </div>
+            <div className="hero-proof">
+              <div className="proof-avatars"><span>А</span><span>Д</span><span>К</span></div>
+              <span>Одна задача. Единый рабочий процесс.</span>
+            </div>
+          </div>
+          <div className="hero-visual" aria-label="Демонстрация рабочего пространства NEXUS">
+            <div className="visual-glow" />
+            <div className="orbit orbit-one" /><div className="orbit orbit-two" />
+            <div className="visual-card visual-main">
+              <div className="visual-top"><div className="mini-brand"><Brand /></div><span className="live-pill"><i /> В ПРОЦЕССЕ</span></div>
+              <div className="visual-kicker">ТЕКУЩАЯ ЗАДАЧА</div>
+              <h3>Запустить новый продукт</h3>
+              <p>От идеи до проверяемого MVP</p>
+              <div className="visual-progress"><span /><span /><span /><span /></div>
+              <div className="visual-progress-label"><b>03 / 04</b><span>этапа пройдено</span></div>
+              <div className="visual-divider" />
+              <div className="visual-agent-row"><span className="agent-icon violet"><Search size={15} /></span><div><b>Исследование рынка</b><small>Собраны альтернативы и ниши</small></div><CheckCircle /></div>
+              <div className="visual-agent-row"><span className="agent-icon green"><Layers3 size={15} /></span><div><b>Проектирование</b><small>Сформирована структура продукта</small></div><CheckCircle /></div>
+              <div className="visual-agent-row"><span className="agent-icon blue"><Cpu size={15} /></span><div><b>Сборка прототипа</b><small>В работе · интерфейс и логика</small></div><span className="spinner" /></div>
+            </div>
+            <div className="floating-note note-top"><span className="note-icon"><ShieldCheck size={16} /></span><div><b>Контроль результата</b><small>Критерии заданы заранее</small></div></div>
+            <div className="floating-note note-bottom"><span className="note-icon note-icon-purple"><Zap size={16} /></span><div><b>Не просто ответ</b><small>Готовый рабочий артефакт</small></div></div>
+            <div className="visual-caption">РАБОЧИЙ ПРОЦЕСС NEXUS <span>01 — 04</span></div>
+          </div>
+        </section>
+
+        <section className="signal-strip">
+          <div><span className="signal-number">01</span><b>Опиши цель</b><small>Обычным языком, без сложных настроек</small></div>
+          <div><span className="signal-number">02</span><b>Согласуй план</b><small>Этапы, сроки и критерии приёмки</small></div>
+          <div><span className="signal-number">03</span><b>Получи результат</b><small>Файлы, действия и понятный отчёт</small></div>
+        </section>
+
+        <section className="section how-section" id="how">
+          <div className="section-heading">
+            <div><div className="eyebrow">НЕ ЕЩЁ ОДИН ЧАТ</div><h2>Работа должна<br />заканчиваться результатом.</h2></div>
+            <p>Вместо бесконечной переписки — управляемый процесс, в котором видно, что уже сделано, что происходит сейчас и что требуется от вас.</p>
+          </div>
+          <div className="how-grid">
+            <article className="how-card how-card-featured"><span className="card-index">01 / ПОНЯТЬ</span><div className="how-icon"><Target size={21} /></div><h3>Сначала — правильная задача</h3><p>NEXUS помогает превратить идею в чёткое задание: цель, ограничения, ожидаемый формат и критерии готовности.</p><div className="brief-sample"><span>ЦЕЛЬ</span><b>Подготовить запуск интернет-магазина</b><div><i /> Бюджет до 80 000 ₽</div><div><i /> Срок — 3 недели</div><div><i /> Без платных интеграций на старте</div></div></article>
+            <article className="how-card"><span className="card-index">02 / СПЛАНИРОВАТЬ</span><div className="how-icon icon-blue"><Workflow size={21} /></div><h3>План вместо хаоса</h3><p>Большая задача раскладывается на этапы. У каждого — свой исполнитель, статус и проверяемый результат.</p><div className="mini-timeline"><div className="timeline-line" /><span className="timeline-done"><Check size={12} /></span><span className="timeline-active"><i /></span><span className="timeline-next" /><div><b>Исследование</b><small>Завершено</small></div><div><b>Прототип</b><small>В работе</small></div><div><b>Проверка</b><small>Следующий этап</small></div></div></article>
+            <article className="how-card"><span className="card-index">03 / ПРОВЕРИТЬ</span><div className="how-icon icon-green"><CheckCheck size={21} /></div><h3>Доказательство готовности</h3><p>Не просто «готово». Система показывает, какие критерии выполнены, какие требуют внимания и где лежит итоговый файл.</p><div className="checklist-sample"><div><span><Check size={13} /></span>Структура соответствует ТЗ</div><div><span><Check size={13} /></span>Файл открывается</div><div><span className="check-pending"><Clock3 size={13} /></span>Проверка на мобильном</div></div></article>
+          </div>
+        </section>
+
+        <section className="section modules-section" id="modules">
+          <div className="section-heading">
+            <div><div className="eyebrow">ЕДИНАЯ СИСТЕМА · РАЗНЫЕ СПЕЦИАЛИСТЫ</div><h2>Одна точка входа<br />для разных задач.</h2></div>
+            <p>Не нужно искать отдельный сервис под каждый тип работы. NEXUS будет объединять специализированные модули в одном рабочем пространстве.</p>
+          </div>
+          <div className="module-grid">
+            {modules.map((module, index) => {
+              const Icon = module.icon;
+              return <article className="module-card" key={module.name}><div className={`module-icon ${module.tint}`}><Icon size={20} /></div><span className="module-index">0{index + 1}</span><h3>{module.name}</h3><p>{module.detail}</p><span className="module-state"><i />{module.state}</span></article>;
+            })}
+          </div>
+          <div className="module-footnote"><Sparkles size={16} /> Архитектура модульная: новые инструменты можно добавлять без перестройки всего продукта.</div>
+        </section>
+
+        <section className="principles-section" id="principles">
+          <div className="principles-copy"><div className="eyebrow eyebrow-light">ФУНДАМЕНТ NEXUS</div><h2>ИИ работает.<br /><span>Человек управляет.</span></h2><p>Система не должна скрывать свои действия. Пользователь видит план, стоимость, ход выполнения и подтверждает всё, что может повлиять на его деньги, данные или внешние сервисы.</p><button className="button button-white" onClick={onOpen}>Открыть демо <ArrowUpRight size={16} /></button></div>
+          <div className="principle-list"><div><span>01</span><div><b>Прозрачность</b><small>Понятно, что делает система и почему.</small></div><ShieldCheck size={19} /></div><div><span>02</span><div><b>Контроль расходов</b><small>Лимиты и подтверждение платных действий.</small></div><Gauge size={19} /></div><div><span>03</span><div><b>Свои данные и файлы</b><small>Результаты не теряются в истории чата.</small></div><Layers3 size={19} /></div><div><span>04</span><div><b>Проверяемость</b><small>Критерии и статусы без выдуманной готовности.</small></div><CheckCheck size={19} /></div></div>
+        </section>
+
+        <section className="closing-cta"><div className="eyebrow">NEXUS · РАБОЧЕЕ ПРОСТРАНСТВО НОВОГО ТИПА</div><h2>Хватит собирать работу<br />по разным вкладкам.</h2><p>Поставьте задачу. Остальное должно быть организовано.</p><button className="button button-primary button-large" onClick={onOpen}>Перейти в демо NEXUS <ArrowRight size={17} /></button></section>
+      </main>
+
+      <footer className="site-footer"><Brand /><span>© 2026 NEXUS. Сделано для тех, кто хочет доводить дела до конца.</span><div><a href="#principles">Принципы</a><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={12} /></a></div></footer>
+    </div>
+  );
+}
+
+function CheckCircle() {
+  return <span className="check-circle"><Check size={12} /></span>;
+}
+
+function Workspace({ onBack }: { onBack: () => void }) {
+  const [page, setPage] = useState<Page>("overview");
+  const [prompt, setPrompt] = useState("");
+  const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [filter, setFilter] = useState<"Все" | TaskStatus>("Все");
+  const [showMobileNav, setShowMobileNav] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const visibleTasks = useMemo(() => filter === "Все" ? tasks : tasks.filter((task) => task.status === filter), [filter, tasks]);
+  const completed = tasks.filter((task) => task.status === "Готово").length;
+
+  function submitTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = prompt.trim();
+    if (!value) return;
+    setTasks((current) => [{ id: Date.now(), title: value, detail: "Новая задача · ожидает уточнения плана", status: "В очереди", category: "Новая задача", time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) }, ...current]);
+    setPrompt("");
+    setPage("overview");
+    setNotice("Задача добавлена в очередь. В демо-режиме ИИ-исполнение пока не подключено.");
+    window.setTimeout(() => setNotice(""), 5200);
+  }
+
+  const navItems = [
+    { id: "overview" as const, label: "Обзор", icon: LayoutDashboard },
+    { id: "projects" as const, label: "Проекты", icon: FolderKanban, count: "2" },
+    { id: "modules" as const, label: "Модули", icon: Blocks },
+    { id: "history" as const, label: "История", icon: Clock3 },
+  ];
+
+  return (
+    <div className="workspace-shell">
+      <aside className={`workspace-sidebar ${showMobileNav ? "sidebar-open" : ""}`}>
+        <div className="workspace-brand-row"><button className="brand-link" onClick={onBack} aria-label="На главную"><Brand /></button><button className="icon-button sidebar-close" onClick={() => setShowMobileNav(false)} aria-label="Закрыть меню"><X size={17} /></button></div>
+        <button className="workspace-switcher"><span className="workspace-avatar">N</span><span><b>Моё пространство</b><small>Личный тариф</small></span><ChevronDown size={15} /></button>
+        <div className="sidebar-label">РАБОЧАЯ СРЕДА</div>
+        <nav className="workspace-nav" aria-label="Разделы рабочего пространства">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return <button key={item.id} className={page === item.id ? "active" : ""} onClick={() => { setPage(item.id); setShowMobileNav(false); }}><Icon size={17} /><span>{item.label}</span>{item.count && <small>{item.count}</small>}</button>;
+          })}
+        </nav>
+        <div className="sidebar-label sidebar-label-projects">БЫСТРЫЙ ДОСТУП</div>
+        <button className="project-shortcut" onClick={() => setPage("projects")}><span className="project-dot purple-dot" />Запуск NEXUS</button>
+        <button className="project-shortcut" onClick={() => setPage("projects")}><span className="project-dot blue-dot" />Личные задачи</button>
+        <div className="sidebar-bottom">
+          <div className="usage-card"><div className="usage-title"><span>Ресурс демо</span><span>Бесплатно</span></div><div className="usage-meter"><i /></div><small>Реальные AI-запросы пока отключены</small></div>
+          <button className="sidebar-settings" onClick={() => setNotice("Настройки появятся в следующем этапе разработки.")}><Settings2 size={17} />Настройки</button>
+          <div className="profile-row"><span className="profile-avatar">Л</span><div><b>Личный аккаунт</b><small>Демо-режим</small></div><MoreHorizontal size={18} /></div>
+        </div>
+      </aside>
+
+      {showMobileNav && <button className="mobile-scrim" onClick={() => setShowMobileNav(false)} aria-label="Закрыть меню" />}
+
+      <main className="workspace-main">
+        <header className="workspace-topbar">
+          <div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setShowMobileNav(true)} aria-label="Открыть меню"><Menu size={19} /></button><span className="breadcrumb">Моё пространство</span><ChevronRight size={14} /><span className="breadcrumb-current">{pageCopy[page].title}</span></div>
+          <div className="topbar-right"><span className="demo-indicator"><i /> ДЕМО</span><button className="icon-button" aria-label="Поиск" onClick={() => setNotice("Поиск по рабочему пространству появится позже.")}><Search size={17} /></button><button className="icon-button" aria-label="Справка" onClick={() => setNotice("Это демонстрационный интерфейс NEXUS. Реальные AI-интеграции будут подключены отдельно.")}><CircleHelp size={17} /></button><span className="topbar-divider" /><span className="topbar-avatar">Л</span></div>
+        </header>
+
+        <div className="workspace-content">
+          <div className="workspace-heading"><div><div className="eyebrow">ПОНЕДЕЛЬНИК, 14 ДЕКАБРЯ</div><h1>{pageCopy[page].title}</h1><p>{pageCopy[page].subtitle}</p></div><button className="button button-dark workspace-new" onClick={() => document.getElementById("task-prompt")?.focus()}><Plus size={16} /> Новая задача</button></div>
+
+          {notice && <div className="notice-bar"><span><CheckCircle />{notice}</span><button onClick={() => setNotice("")} aria-label="Закрыть"><X size={15} /></button></div>}
+
+          {page === "overview" && <>
+            <div className="stats-grid">
+              <div className="stat-card"><div className="stat-top"><span>Активные задачи</span><span className="stat-icon stat-purple"><Activity size={16} /></span></div><strong>{tasks.filter((task) => task.status !== "Готово").length.toString().padStart(2, "0")}</strong><small><span className="stat-positive">+1</span> за сегодня</small></div>
+              <div className="stat-card"><div className="stat-top"><span>Завершено</span><span className="stat-icon stat-green"><CheckCheck size={16} /></span></div><strong>{completed.toString().padStart(2, "0")}</strong><small>Из {tasks.length} задач в демо</small></div>
+              <div className="stat-card"><div className="stat-top"><span>Проекты</span><span className="stat-icon stat-blue"><FolderKanban size={16} /></span></div><strong>02</strong><small>1 активный · 1 черновик</small></div>
+              <div className="stat-card"><div className="stat-top"><span>Контроль</span><span className="stat-icon stat-orange"><ShieldCheck size={16} /></span></div><strong>100%</strong><small>Все действия под контролем</small></div>
+            </div>
+
+            <section className="task-composer">
+              <div className="composer-heading"><div className="composer-spark"><WandSparkles size={18} /></div><div><h2>Что нужно сделать?</h2><p>Опишите результат — NEXUS поможет превратить его в рабочий план.</p></div><span className="composer-beta">NEXUS CORE</span></div>
+              <form onSubmit={submitTask}>
+                <textarea id="task-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Например: проанализируй рынок, найди 5 перспективных ниш для небольшого бизнеса и подготовь план запуска с бюджетом до 50 000 ₽…" rows={3} />
+                <div className="composer-footer"><div className="composer-tools"><button type="button" onClick={() => setNotice("Прикрепление файлов будет добавлено вместе с файловым модулем.")}><Paperclip size={15} />Файл</button><button type="button" onClick={() => setNotice("Шаблоны задач появятся в следующем обновлении.")}><Command size={15} />Шаблоны</button><span className="composer-hint">Enter — новая строка</span></div><button className="button button-primary composer-submit" type="submit" disabled={!prompt.trim()}>Добавить задачу <ArrowRight size={15} /></button></div>
+              </form>
+            </section>
+
+            <section className="task-section">
+              <div className="section-toolbar"><div><h2>Рабочий поток</h2><p>Задачи и их текущее состояние</p></div><div className="task-filters"><Filter size={15} />{(["Все", "В работе", "В очереди", "Готово"] as const).map((item) => <button key={item} className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{item}</button>)}</div></div>
+              <div className="task-list">
+                {visibleTasks.length === 0 ? <div className="empty-state"><Layers3 size={22} /><b>Здесь пока пусто</b><span>Выберите другой фильтр или добавьте задачу.</span></div> : visibleTasks.map((task) => <article className="task-row" key={task.id}><span className={`task-status-icon ${task.status === "Готово" ? "is-done" : task.status === "В работе" ? "is-active" : "is-queued"}`}>{task.status === "Готово" ? <Check size={14} /> : task.status === "В работе" ? <Activity size={14} /> : <Clock3 size={14} />}</span><div className="task-main"><b>{task.title}</b><small>{task.detail}</small></div><span className="task-category">{task.category}</span><span className={`task-status-label ${task.status === "Готово" ? "label-done" : task.status === "В работе" ? "label-active" : "label-queued"}`}>{task.status}</span><time>{task.time}</time><button className="icon-button task-more" aria-label={`Действия: ${task.title}`} onClick={() => setNotice("Управление задачами будет расширено после подключения backend.")}><MoreHorizontal size={17} /></button></article>)}
+              </div>
+              <div className="task-list-footer"><span>Показано {visibleTasks.length} из {tasks.length} задач</span><button onClick={() => setFilter("Все")}>Сбросить фильтр <ArrowRight size={13} /></button></div>
+            </section>
+          </>}
+
+          {page === "projects" && <section className="content-panel"><div className="panel-title-row"><div><h2>Ваши проекты</h2><p>Демо-проекты для знакомства с логикой NEXUS.</p></div><button className="button button-primary" onClick={() => setNotice("Создание проектов появится после подключения хранилища.")}><Plus size={15} /> Создать проект</button></div><div className="project-grid"><article className="project-card"><div className="project-card-top"><span className="project-cover cover-violet"><Layers3 size={22} /></span><span className="project-state state-live">Активен</span></div><h3>Запуск NEXUS</h3><p>Разработка продукта, исследование рынка и подготовка MVP.</p><div className="project-progress"><div><span>Прогресс</span><b>35%</b></div><i><span style={{ width: "35%" }} /></i></div><div className="project-card-foot"><span>4 этапа</span><span>Обновлён сегодня</span></div></article><article className="project-card"><div className="project-card-top"><span className="project-cover cover-blue"><Compass size={22} /></span><span className="project-state state-draft">Черновик</span></div><h3>Личные задачи</h3><p>Исследования, идеи и небольшие поручения в одном месте.</p><div className="project-progress"><div><span>Прогресс</span><b>0%</b></div><i><span style={{ width: "0%" }} /></i></div><div className="project-card-foot"><span>Пока без этапов</span><span>Создан сегодня</span></div></article></div></section>}
+
+          {page === "modules" && <section className="content-panel"><div className="panel-title-row"><div><h2>Инструменты NEXUS</h2><p>Модули будут подключаться к единому движку задач.</p></div><span className="planned-label">АРХИТЕКТУРА MVP</span></div><div className="workspace-module-grid">{modules.map((module) => { const Icon = module.icon; return <article className="workspace-module-card" key={module.name}><div className={`module-icon ${module.tint}`}><Icon size={20} /></div><h3>{module.name}</h3><p>{module.detail}</p><span className="module-state"><i />{module.state}</span></article>; })}</div><div className="info-callout"><LockKeyhole size={17} /><span><b>Безопасное подключение.</b> Каждый модуль получит только те права, которые вы ему разрешите. Внешние действия будут требовать подтверждения.</span></div></section>}
+
+          {page === "history" && <section className="content-panel"><div className="panel-title-row"><div><h2>Последние события</h2><p>История демонстрационной рабочей среды.</p></div><span className="planned-label">ЛОКАЛЬНОЕ ДЕМО</span></div><div className="history-list"><div><span className="history-icon done"><Check size={15} /></span><div><b>Собрана структура лендинга</b><small>Проект «Запуск NEXUS» · задача отмечена выполненной</small></div><time>10:42</time></div><div><span className="history-icon progress"><Activity size={15} /></span><div><b>Начато исследование рынка</b><small>Проект «Запуск NEXUS» · анализ альтернатив</small></div><time>10:38</time></div><div><span className="history-icon created"><Plus size={15} /></span><div><b>Создано рабочее пространство</b><small>Подготовлен демонстрационный набор данных</small></div><time>10:30</time></div></div></section>}
+
+          <footer className="workspace-footer"><span>© 2026 NEXUS · CORE 0.1.0</span><span><i /> Все системы демо-интерфейса доступны</span><a href="https://github.com/lsiwo/nexus" target="_blank" rel="noreferrer"><Github size={14} /> Исходный код</a></footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  const [view, setView] = useState<View>("home");
+  return view === "home" ? <Home onOpen={() => setView("workspace")} /> : <Workspace onBack={() => setView("home")} />;
+}
