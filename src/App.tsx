@@ -563,7 +563,7 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
             <div className="panel-title-row"><div><h2>Команда NEXUS</h2><p>Каждый агент имеет узкую специализацию и ограниченные полномочия.</p></div><span className="planned-label">AGENT RUNTIME 0.1</span></div>
             <div className="agent-catalog-grid">
               <article className="agent-card agent-card-featured">
-                <div className="agent-card-top"><span className="agent-card-icon"><WandSparkles size={19} /></span><span className={agentStatus?.planner.ready ? "agent-state agent-state-ready" : "agent-state"}>{agentStatus?.planner.ready ? "Готов к работе" : "Требует настройки"}</span></div>
+                <div className="agent-card-top"><span className="agent-card-icon"><WandSparkles size={19} /></span><span className={agentStatus?.planner.ready ? "agent-state agent-state-ready" : "agent-state"}>{agentStatus?.planner.ready ? "Провайдер настроен" : "Требует настройки"}</span></div>
                 <h3>Task Architect</h3><p>Анализирует бриф, разбивает работу на этапы, формирует результаты, критерии приёмки и список рисков.</p>
                 <div className="agent-card-meta"><span>Провайдер</span><b>{agentStatus?.planner.model || "Модель не выбрана"}</b></div>
                 <div className="agent-card-meta"><span>Режим</span><b>{agentStatus?.planner.mode === "local" ? "Локальная модель" : agentStatus?.planner.mode === "cloud" ? "Облачная модель" : "Не настроен"}</b></div>
