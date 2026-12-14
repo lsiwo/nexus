@@ -5,7 +5,7 @@ import { bindStoreOwner, getOwnerSnapshot, getStoreOwnerId, initializeStore, sto
 import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./security.mjs";
 import { AuthError, AuthService } from "./auth.mjs";
 import { AuditLog } from "./audit.mjs";
-import { authorizeToolRequest, getAgentExecutionStatus } from "./agent-policy.mjs";
+import { authorizeToolRequest, classifyToolRequest, getAgentExecutionStatus } from "./agent-policy.mjs";
 import path from "node:path";
 
 const port = Number(process.env.API_PORT ?? "8787");
@@ -210,7 +210,15 @@ async function handleRequest(request, response) {
 
   if (request.method === "POST" && url.pathname === "/api/agent/tools/authorize") {
     const body = await readJson(request);
-    sendJson(response, 403, { decision: authorizeToolRequest(body) });
+    const decision = authorizeToolRequest(body);
+    await audit.append({
+      type: "agent.tool.authorization_denied",
+      actorId: user.id,
+      requestId: request.requestId,
+      decision: "denied",
+      toolCategory: classifyToolRequest(body),
+    });
+    sendJson(response, 403, { decision });
     return;
   }
 

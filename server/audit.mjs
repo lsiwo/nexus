@@ -15,9 +15,22 @@ const ALLOWED_TYPES = new Set([
   "auth.setup.rate_limited",
   "auth.setup.recovery_blocked",
   "auth.logout",
+  "agent.tool.authorization_denied",
 ]);
 const ALLOWED_DECISIONS = new Set(["allowed", "denied", "rate_limited"]);
-const INPUT_KEYS = new Set(["type", "actorId", "requestId", "targetId", "decision"]);
+const ALLOWED_TOOL_CATEGORIES = new Set([
+  "shell",
+  "filesystem_read",
+  "filesystem_write",
+  "network",
+  "browser",
+  "messaging",
+  "calendar",
+  "payments",
+  "unknown",
+]);
+const AGENT_DENIAL_TYPE = "agent.tool.authorization_denied";
+const INPUT_KEYS = new Set(["type", "actorId", "requestId", "targetId", "decision", "toolCategory"]);
 const RECORD_KEYS = new Set([
   "sequence",
   "timestamp",
@@ -29,13 +42,14 @@ const RECORD_KEYS = new Set([
   "previousHash",
   "hash",
 ]);
+const RECORD_KEYS_WITH_TOOL_CATEGORY = new Set([...RECORD_KEYS, "toolCategory"]);
 
 function sha256(value) {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
 function makePayload(sequence, timestamp, event, previousHash) {
-  return {
+  const payload = {
     sequence,
     timestamp,
     type: event.type,
@@ -45,6 +59,8 @@ function makePayload(sequence, timestamp, event, previousHash) {
     decision: event.decision,
     previousHash,
   };
+  if (event.toolCategory !== undefined) payload.toolCategory = event.toolCategory;
+  return payload;
 }
 
 function normalizeEvent(input) {
@@ -72,12 +88,27 @@ function normalizeEvent(input) {
   if (targetId !== null && (typeof targetId !== "string" || !UUID_PATTERN.test(targetId))) {
     throw new TypeError("Audit targetId must be a UUID or null.");
   }
+
+  let toolCategory;
+  if (input.type === AGENT_DENIAL_TYPE) {
+    if (input.decision !== "denied") {
+      throw new TypeError("Agent authorization audit events must record a denied decision.");
+    }
+    if (!ALLOWED_TOOL_CATEGORIES.has(input.toolCategory)) {
+      throw new TypeError("Agent authorization audit event requires an allowlisted tool category.");
+    }
+    toolCategory = input.toolCategory;
+  } else if (input.toolCategory !== undefined) {
+    throw new TypeError("Tool category is only valid for agent authorization audit events.");
+  }
+
   return {
     type: input.type,
     actorId,
     requestId: input.requestId,
     targetId,
     decision: input.decision,
+    ...(toolCategory === undefined ? {} : { toolCategory }),
   };
 }
 
@@ -86,8 +117,17 @@ function verifyRecord(record, expectedSequence, previousHash) {
     throw new Error("Audit log contains a non-object record.");
   }
   const keys = Object.keys(record);
-  if (keys.length !== RECORD_KEYS.size || keys.some((key) => !RECORD_KEYS.has(key))) {
+  const hasToolCategory = Object.hasOwn(record, "toolCategory");
+  const expectedKeys = hasToolCategory ? RECORD_KEYS_WITH_TOOL_CATEGORY : RECORD_KEYS;
+  if (keys.length !== expectedKeys.size || keys.some((key) => !expectedKeys.has(key))) {
     throw new Error("Audit log record has an invalid schema.");
+  }
+  if (record.type === AGENT_DENIAL_TYPE) {
+    if (!hasToolCategory || !ALLOWED_TOOL_CATEGORIES.has(record.toolCategory) || record.decision !== "denied") {
+      throw new Error("Agent authorization audit record has an invalid tool category or decision.");
+    }
+  } else if (hasToolCategory) {
+    throw new Error("Non-agent audit record cannot contain a tool category.");
   }
   if (!Number.isSafeInteger(record.sequence) || record.sequence !== expectedSequence) {
     throw new Error("Audit log sequence is discontinuous.");
@@ -124,6 +164,7 @@ function verifyRecord(record, expectedSequence, previousHash) {
     requestId: record.requestId,
     targetId: record.targetId,
     decision: record.decision,
+    ...(hasToolCategory ? { toolCategory: record.toolCategory } : {}),
   };
   const payload = makePayload(record.sequence, record.timestamp, event, record.previousHash);
   if (sha256(JSON.stringify(payload)) !== record.hash) {
@@ -246,7 +287,7 @@ export class AuditLog {
   exportRecords() {
     if (!this.initialized) throw new Error("Audit log has not been initialized.");
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       exportedAt: this.now(),
       events: structuredClone(this.records),
     };

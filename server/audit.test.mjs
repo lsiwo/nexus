@@ -55,6 +55,40 @@ test("writes serialized, hash-chained audit records and verifies them on restart
   });
 });
 
+test("records denied agent proposals by safe category and verifies mixed legacy/new hash chains", async () => {
+  await withAudit(async (log, directory) => {
+    const secret = "synthetic-agent-secret-never-store";
+    await log.append({
+      type: "auth.login.accepted",
+      actorId,
+      requestId: requestIds[0],
+      decision: "allowed",
+    });
+    await log.append({
+      type: "agent.tool.authorization_denied",
+      actorId,
+      requestId: requestIds[1],
+      decision: "denied",
+      toolCategory: "shell",
+    });
+
+    const file = path.join(directory, "nexus-audit.jsonl");
+    const records = (await readFile(file, "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(Object.hasOwn(records[0], "toolCategory"), false);
+    assert.equal(records[1].toolCategory, "shell");
+    assert.equal(records[1].previousHash, records[0].hash);
+    assert.equal(JSON.stringify(records).includes(secret), false);
+    assert.equal(JSON.stringify(records).includes("shell.execute"), false);
+
+    const restarted = new AuditLog({ file });
+    const status = await restarted.initialize();
+    assert.equal(status.sequence, 2);
+    const denied = restarted.list({ type: "agent.tool.authorization_denied" });
+    assert.equal(denied.total, 1);
+    assert.equal(denied.events[0].toolCategory, "shell");
+  });
+});
+
 test("rejects tampered, truncated, and malformed audit logs", async () => {
   await withAudit(async (log, directory) => {
     const file = path.join(directory, "nexus-audit.jsonl");
@@ -83,6 +117,36 @@ test("rejects arbitrary fields, non-allowlisted events, and invalid identities",
     await assert.rejects(
       log.append({ type: "auth.login.accepted", actorId: "not-a-uuid", requestId: requestIds[0], decision: "allowed" }),
       /actorId/u,
+    );
+    await assert.rejects(
+      log.append({
+        type: "agent.tool.authorization_denied",
+        actorId,
+        requestId: requestIds[0],
+        decision: "allowed",
+        toolCategory: "shell",
+      }),
+      /denied decision/u,
+    );
+    await assert.rejects(
+      log.append({
+        type: "agent.tool.authorization_denied",
+        actorId,
+        requestId: requestIds[0],
+        decision: "denied",
+        toolCategory: "arbitrary-secret",
+      }),
+      /allowlisted tool category/u,
+    );
+    await assert.rejects(
+      log.append({
+        type: "auth.login.accepted",
+        actorId,
+        requestId: requestIds[0],
+        decision: "allowed",
+        toolCategory: "shell",
+      }),
+      /only valid for agent/u,
     );
     assert.equal(log.getStatus().sequence, 0);
   });
@@ -140,7 +204,7 @@ test("filters, paginates, and exports only validated audit events", async () => 
     assert.equal(next.events[0].type, "auth.owner.created");
 
     const exported = log.exportRecords();
-    assert.equal(exported.schemaVersion, 1);
+    assert.equal(exported.schemaVersion, 2);
     assert.equal(exported.events.length, 3);
     assert.equal(exported.events.some((record) => Object.hasOwn(record, "password")), false);
 

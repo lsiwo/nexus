@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorizeToolRequest, getAgentExecutionStatus } from "./agent-policy.mjs";
+import { authorizeToolRequest, classifyToolRequest, getAgentExecutionStatus } from "./agent-policy.mjs";
 
 test("agent execution is explicitly disabled and exposes no registered tools", () => {
   const status = getAgentExecutionStatus();
@@ -31,13 +31,29 @@ test("default-deny policy rejects every proposed tool category", () => {
   }
 });
 
+test("tool categorization is allowlisted and never echoes unknown caller input", () => {
+  assert.equal(classifyToolRequest({ tool: "shell.execute" }), "shell");
+  assert.equal(classifyToolRequest({ tool: "filesystem.read" }), "filesystem_read");
+  assert.equal(classifyToolRequest({ tool: "filesystem.write" }), "filesystem_write");
+  assert.equal(classifyToolRequest({ tool: "network.fetch" }), "network");
+  assert.equal(classifyToolRequest({ tool: "browser.navigate" }), "browser");
+  assert.equal(classifyToolRequest({ tool: "email.send" }), "messaging");
+  assert.equal(classifyToolRequest({ tool: "calendar.create" }), "calendar");
+  assert.equal(classifyToolRequest({ tool: "payments.create" }), "payments");
+  assert.equal(classifyToolRequest({ tool: "custom.secret-tool-name" }), "unknown");
+  assert.equal(classifyToolRequest({ tool: "custom.secret-tool-name", apiKey: "secret" }), "unknown");
+  assert.equal(classifyToolRequest(null), "unknown");
+  assert.equal(classifyToolRequest("shell.execute"), "unknown");
+});
+
 test("tool authorization does not echo untrusted arguments or secrets", () => {
   const secret = "synthetic-secret-must-not-appear";
-  const decision = authorizeToolRequest({
+  const proposal = {
     tool: "shell.execute",
     arguments: { command: "echo " + secret },
     apiKey: secret,
-  });
+  };
+  const decision = authorizeToolRequest(proposal);
   assert.equal(JSON.stringify(decision).includes(secret), false);
   assert.equal(Object.hasOwn(decision, "arguments"), false);
 });
