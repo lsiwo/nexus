@@ -29,4 +29,4 @@ Before connecting the API:
 
 ## CI verification
 
-GitHub Actions starts a disposable PostgreSQL 17 service, applies the migration, and runs `tests/001_workspace_rls.sql`. The SQL test checks owner/member visibility, cross-workspace read/write denial, viewer write denial, and append-only audit behavior. Passing this test proves the migration behaves as tested against the CI database; it does not prove the not-yet-connected application is tenant-safe.
+GitHub Actions starts a disposable PostgreSQL 17 service, applies the migration, and runs `tests/001_workspace_rls.sql`. The SQL test checks owner/admin/member/viewer permissions, cross-workspace read/write denial, viewer write denial, member edit-without-delete behavior, admin audit visibility/project deletion, and append-only audit behavior. Passing this test proves the migration behaves as tested against the CI database; it does not prove the not-yet-connected application is tenant-safe.
