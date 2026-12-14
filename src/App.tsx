@@ -222,7 +222,20 @@ function Workspace({ onBack }: { onBack: () => void }) {
   const [notice, setNotice] = useState("");
 
   const visibleTasks = useMemo(() => filter === "Все" ? tasks : tasks.filter((task) => task.status === filter), [filter, tasks]);
-  const completed = tasks.filter((task) => task.status === "Готово").length;\n\n  useEffect(() => {\n    try {\n      window.localStorage.setItem("nexus.tasks.v1", JSON.stringify(tasks));\n    } catch {\n      setNotice("Не удалось сохранить задачи в этом браузере.");\n    }\n  }, [tasks]);\n\n  function advanceTaskStatus(taskId: number) {\n    const nextStatus: Record<TaskStatus, TaskStatus> = { "В очереди": "В работе", "В работе": "Готово", "Готово": "В очереди" };\n    setTasks((current) => current.map((task) => task.id === taskId ? { ...task, status: nextStatus[task.status] } : task));\n  }
+  const completed = tasks.filter((task) => task.status === "Готово").length;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("nexus.tasks.v1", JSON.stringify(tasks));
+    } catch {
+      setNotice("Не удалось сохранить задачи в этом браузере.");
+    }
+  }, [tasks]);
+
+  function advanceTaskStatus(taskId: number) {
+    const nextStatus: Record<TaskStatus, TaskStatus> = { "В очереди": "В работе", "В работе": "Готово", "Готово": "В очереди" };
+    setTasks((current) => current.map((task) => task.id === taskId ? { ...task, status: nextStatus[task.status] } : task));
+  }
 
   function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
