@@ -18,7 +18,7 @@ Include the affected commit, impact, reproduction conditions, and a proposed mit
 
 ## Security checks
 
-The repository uses automated tests, dependency auditing, CodeQL analysis, and secret scanning in GitHub Actions. A passing pipeline is evidence that those checks passed; it is not proof that the application is free of vulnerabilities. The API test suite covers first-owner setup, password verification, unauthorized API access, login failure, one-time setup, session expiry, logout revocation, CSRF Origin checks, and the existing request validation controls.
+The repository uses automated tests, dependency auditing, CodeQL analysis, and secret scanning in GitHub Actions. A passing pipeline is evidence that those checks passed; it is not proof that the application is free of vulnerabilities. The API test suite covers first-owner setup, password verification, unauthorized API access, login failure and success, one-time bootstrap setup, session expiry and LRU eviction, logout revocation, CSRF Origin checks, and the existing request validation controls. Auth audit logs include request IDs and user IDs but never passwords, cookies, or bootstrap codes.
 
 ## Local account recovery
 

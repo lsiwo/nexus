@@ -271,6 +271,23 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     assert.match(logoutResponse.headers.get("set-cookie") || "", /Max-Age=0/u);
     const afterLogout = await fetch(baseUrl + "/api/tasks", { headers: { Cookie: sessionCookie } });
     assert.equal(afterLogout.status, 401);
+
+    const loginAgain = await fetch(baseUrl + "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({ username: "owner", password: "test password test password" }),
+    });
+    assert.equal(loginAgain.status, 200);
+    const renewedCookie = loginAgain.headers.get("set-cookie")?.split(";")[0];
+    assert.ok(renewedCookie);
+    assert.notEqual(renewedCookie, sessionCookie);
+    const renewedAccess = await fetch(baseUrl + "/api/tasks", { headers: { Cookie: renewedCookie } });
+    assert.equal(renewedAccess.status, 200);
+    await fetch(baseUrl + "/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: renewedCookie },
+      body: "{}",
+    });
   } finally {
     await stopChild(child);
     await rm(dataDirectory, { recursive: true, force: true });

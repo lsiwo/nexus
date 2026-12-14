@@ -136,6 +136,7 @@ async function handleRequest(request, response) {
       throw new TaskEngineError("Ожидались только поля username, password и setupToken.", 422, "invalid_auth_payload");
     }
     const user = await auth.setupOwner(body.username, body.password, body.setupToken);
+    console.info("[NEXUS auth] first owner created", { requestId: request.requestId, userId: user.id });
     const session = auth.createSession();
     sendJson(response, 201, { user }, { "Set-Cookie": auth.cookie(session.token) });
     return;
@@ -144,6 +145,7 @@ async function handleRequest(request, response) {
   if (request.method === "POST" && url.pathname === "/api/auth/login") {
     const limit = loginLimiter.consume(request.socket.remoteAddress || "unknown", request.method);
     if (!limit.allowed) {
+      console.warn("[NEXUS auth] login rate limited", { requestId: request.requestId });
       sendJson(response, 429, { error: { code: "login_rate_limited", message: "Слишком много попыток входа. Попробуйте позже." } }, { "Retry-After": String(limit.retryAfterSeconds) });
       return;
     }
@@ -152,14 +154,20 @@ async function handleRequest(request, response) {
       throw new TaskEngineError("Ожидались только поля username и password.", 422, "invalid_auth_payload");
     }
     const user = await auth.verifyCredentials(body.username, body.password);
-    if (!user) throw new AuthError("Неверное имя пользователя или пароль.", 401, "invalid_credentials");
+    if (!user) {
+      console.warn("[NEXUS auth] login rejected", { requestId: request.requestId, code: "invalid_credentials" });
+      throw new AuthError("Неверное имя пользователя или пароль.", 401, "invalid_credentials");
+    }
+    console.info("[NEXUS auth] login accepted", { requestId: request.requestId, userId: user.id });
     const session = auth.createSession();
     sendJson(response, 200, { user }, { "Set-Cookie": auth.cookie(session.token) });
     return;
   }
 
   if (request.method === "POST" && url.pathname === "/api/auth/logout") {
+    const user = auth.getSession(request);
     auth.destroySession(request);
+    if (user) console.info("[NEXUS auth] logout", { requestId: request.requestId, userId: user.id });
     sendJson(response, 200, { ok: true }, { "Set-Cookie": auth.clearCookie() });
     return;
   }
@@ -350,6 +358,7 @@ const server = createServer({ maxHeaderSize: 8 * 1024 }, async (request, respons
   }
 });
 
+server.maxConnections = 128;
 server.headersTimeout = 10_000;
 server.requestTimeout = 15_000;
 server.keepAliveTimeout = 5_000;

@@ -120,3 +120,16 @@ test("rejects duplicate cookies and malformed persisted credentials", async () =
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("bounds concurrent sessions and evicts the least recently used token", async () => {
+  await withAuth(async (auth, _directory, bootstrapToken) => {
+    await auth.setupOwner("owner", strongPassword, bootstrapToken);
+    const first = auth.createSession();
+    const second = auth.createSession();
+    const third = auth.createSession();
+
+    assert.equal(auth.getSession(requestWithCookie(first.token)), null);
+    assert.ok(auth.getSession(requestWithCookie(second.token)));
+    assert.ok(auth.getSession(requestWithCookie(third.token)));
+  }, { maxSessions: 2 });
+});

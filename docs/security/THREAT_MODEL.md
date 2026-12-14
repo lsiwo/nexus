@@ -30,7 +30,7 @@
 | Password guessing | scrypt password hashes, generic login errors, 5 attempts per IP per 15 minutes; first-owner setup also requires a one-time local bootstrap code | Distributed abuse controls, monitoring, optional MFA/passkeys |
 | Session theft / CSRF | Random 256-bit token, SHA-256 hash stored in memory, HttpOnly, SameSite=Strict, Origin required, idle/absolute expiry | Production TLS, secure cookie deployment, revocation across instances |
 | Cross-site browser requests | Strict Origin allowlist, Fetch Metadata checks, no permissive CORS | Browser testing and deployment-specific CSRF review |
-| Request flooding | Per-client read/write rate limits, auth-specific limits, request/header timeouts, bounded clients | Distributed rate limiting and abuse detection for hosted deployment |
+| Request flooding | Per-client read/write rate limits, auth-specific limits, request/header timeouts, bounded clients, 128-connection cap | Distributed rate limiting and abuse detection for hosted deployment |
 | Oversized/malformed payloads | 32 KiB body cap, JSON-only writes, strict input allowlist | Schema validation for all future endpoints |
 | Header-based attacks / MIME confusion | Header-size limit and defensive response headers | Reverse-proxy and browser security-header review |
 | Identifier/path manipulation | UUID validation and project ID validation | Centralized routing/schema validation |
