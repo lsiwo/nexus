@@ -72,6 +72,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
   const baseUrl = "http://127.0.0.1:" + port;
   let child;
   let serverOutput = "";
+  let serverError = "";
 
   try {
     child = spawn(process.execPath, ["server/index.mjs"], {
@@ -81,10 +82,12 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
         API_PORT: String(port),
         NEXUS_DATA_DIR: dataDirectory,
       },
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => { serverOutput += chunk; });
+    child.stderr.on("data", (chunk) => { serverError += chunk; });
 
     await waitForApi(child, baseUrl);
     await delay(50);
