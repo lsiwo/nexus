@@ -69,7 +69,8 @@ npm run build
 - Добавлены security headers, CodeQL, secret scanning, npm audit и Dependabot. PR Dependency Review ожидает включения GitHub Dependency Graph в настройках репозитория.
 - Добавлен локальный hash-chained audit log для событий аутентификации, с фильтрацией и JSON-экспортом; схема не принимает пароли, cookies, bootstrap-коды или произвольные payload.
 - JSON-файлы создаются и при повторном запуске приводятся к ограниченным POSIX-правам (0600), каталог — 0700. В Windows по умолчанию используется `%LOCALAPPDATA%\NEXUS\data`; при задании собственного пути нужно проверить NTFS ACL.
-- AI-исполнение не подключено. Для будущих агентов заранее зафиксированы правила против prompt injection и опасных tool calls.
+- AI-исполнение не подключено. Серверный fail-closed policy boundary сообщает отключённый статус агента и пустой реестр инструментов; endpoint авторизации отклоняет любые предложения инструментов. Это не исполнитель и не открывает доступ к shell, файлам, браузеру или сети.
+- Для будущих агентов зафиксированы правила против prompt injection и опасных tool calls.
 
 Политика безопасности: [SECURITY.md](SECURITY.md). Модель угроз: [docs/security/THREAT_MODEL.md](docs/security/THREAT_MODEL.md). Правила ИИ-агентов: [docs/security/AI_AGENT_POLICY.md](docs/security/AI_AGENT_POLICY.md). Критерии публичного релиза: [docs/security/RELEASE_GATE.md](docs/security/RELEASE_GATE.md).
 

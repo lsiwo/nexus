@@ -5,6 +5,7 @@ import { bindStoreOwner, getOwnerSnapshot, getStoreOwnerId, initializeStore, sto
 import { getAllowedOrigins, RateLimiter, validateIncomingRequest } from "./security.mjs";
 import { AuthError, AuthService } from "./auth.mjs";
 import { AuditLog } from "./audit.mjs";
+import { authorizeToolRequest, getAgentExecutionStatus } from "./agent-policy.mjs";
 import path from "node:path";
 
 const port = Number(process.env.API_PORT ?? "8787");
@@ -201,6 +202,17 @@ async function handleRequest(request, response) {
   const user = auth.getSession(request);
   if (!user) throw new AuthError("Требуется войти в NEXUS.", 401, "authentication_required");
   await bindStoreOwner(user.id);
+
+  if (request.method === "GET" && url.pathname === "/api/agent/status") {
+    sendJson(response, 200, { agent: getAgentExecutionStatus() });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/agent/tools/authorize") {
+    const body = await readJson(request);
+    sendJson(response, 403, { decision: authorizeToolRequest(body) });
+    return;
+  }
 
   if (request.method === "GET" && url.pathname === "/api/audit") {
     const rawLimit = url.searchParams.get("limit");

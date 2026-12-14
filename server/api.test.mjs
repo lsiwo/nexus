@@ -131,6 +131,24 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
     assert.match(ownerId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu);
     const sessionCookie = setupResponse.headers.get("set-cookie")?.split(";")[0];
     assert.ok(sessionCookie);
+    const agentStatus = await fetch(baseUrl + "/api/agent/status", { headers: { Cookie: sessionCookie } });
+    assert.equal(agentStatus.status, 200);
+    const agentStatusPayload = await agentStatus.json();
+    assert.equal(agentStatusPayload.agent.enabled, false);
+    assert.equal(agentStatusPayload.agent.executionAvailable, false);
+    assert.deepEqual(agentStatusPayload.agent.registeredTools, []);
+
+    const deniedTool = await fetch(baseUrl + "/api/agent/tools/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:5173", Cookie: sessionCookie },
+      body: JSON.stringify({ tool: "shell.execute", arguments: { command: "whoami" } }),
+    });
+    assert.equal(deniedTool.status, 403);
+    assert.equal((await deniedTool.json()).decision.code, "agent_execution_disabled");
+
+    const unauthenticatedAgentStatus = await fetch(baseUrl + "/api/agent/status");
+    assert.equal(unauthenticatedAgentStatus.status, 401);
+
     const auditFile = path.join(dataDirectory, "nexus-audit.jsonl");
     let auditRecords = (await readFile(auditFile, "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
     assert.equal(auditRecords.some((record) => record.type === "auth.owner.created" && record.actorId === ownerId), true);

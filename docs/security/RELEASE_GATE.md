@@ -22,7 +22,8 @@ Do not mark NEXUS ready for public beta until all required checks below are comp
 - [ ] Production identity/session management, secure cookies, CSRF tokens where appropriate, and TLS/HSTS at the edge.
 - [ ] Secret manager, short-lived credentials, rotation, and redaction.
 - [ ] API schema validation, distributed abuse quotas, bot detection, and alerting.
-- [ ] AI tool broker with default-deny policy, sandboxing, egress controls, per-run quotas, tamper-evident tool-decision audit records, and explicit approval gates.
+- [x] Non-executable server-side default-deny boundary: agent status endpoint reports disabled execution and an empty registry; authorization endpoint rejects all tool proposals. This is not an executable broker.
+- [ ] AI tool broker with typed tool schemas, multi-user permission checks, sandboxing, egress controls, per-run quotas, tamper-evident tool-decision audit records, and explicit approval gates.
 - [ ] Prompt-injection adversarial test suite across files, web pages, emails, and tool outputs.
 - [x] Dependency lockfile committed; CI uses `npm ci`, runs `npm audit`, and generates a CycloneDX SBOM artifact.
 - [x] CI actions pinned to reviewed commit SHAs; Dependabot monitors action updates.
