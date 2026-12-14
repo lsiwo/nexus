@@ -15,6 +15,7 @@ import {
   Command,
   Compass,
   Cpu,
+  Download,
   FileText,
   Filter,
   FolderKanban,
@@ -442,8 +443,8 @@ function Workspace({ onBack, onLogout }: { onBack: () => void; onLogout: () => v
 
           {page === "history" && <section className="content-panel">
             <div className="panel-title-row">
-              <div><h2>Последние события</h2><p>Журнал действий, сохранённый backend.</p></div>
-              <span className="planned-label">СЕРВЕРНЫЙ ЖУРНАЛ</span>
+              <div><h2>Последние события</h2><p>История задач и отдельный журнал событий безопасности.</p></div>
+              <a className="button button-primary" href="/api/audit/export" download="nexus-audit.json"><Download size={15} />Экспорт аудита</a>
             </div>
             {events.length === 0 ? <div className="empty-state"><Clock3 size={22} /><b>Событий пока нет</b><span>Создание и изменение задач появятся здесь.</span></div> : <div className="history-list">
               {events.map((event) => {

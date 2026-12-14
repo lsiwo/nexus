@@ -145,7 +145,7 @@ test("HTTP API creates, transitions and persists tasks with security controls", 
 
     const auditExport = await fetch(baseUrl + "/api/audit/export", { headers: { Cookie: sessionCookie } });
     assert.equal(auditExport.status, 200);
-    assert.match(auditExport.headers.get("content-disposition") || "", /nexus-audit\\.json/u);
+    assert.equal((auditExport.headers.get("content-disposition") || "").includes('filename="nexus-audit.json"'), true);
     assert.equal((await auditExport.json()).events.length, 1);
 
     const authenticatedStatus = await fetch(baseUrl + "/api/auth/status", { headers: { Cookie: sessionCookie } });
